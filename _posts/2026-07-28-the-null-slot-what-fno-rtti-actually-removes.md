@@ -128,7 +128,7 @@ about to call typeid...
 Segmentation fault (core dumped)
 ```
 
-`typeid(*p)` never names a typeinfo symbol at link time. It fetches one through the vtable, gets null, and faults. `dynamic_cast` also crashes when every virtual function is inline, and fails to link when the class has an out-of-line key function. Ship a `-fno-rtti` library with public polymorphic types and every consumer building with default flags is one `typeid` away from this. Whether a library is built that way is part of its API contract.
+`typeid(*p)` never names a typeinfo symbol at link time. It fetches one through the vtable, gets null, and faults. `dynamic_cast` also crashes when every virtual function is inline, and fails to link when the class has an out-of-line key function. If the `-frtti` side also constructs the class, both object files carry a vtable and the linker keeps whichever comes first: with GCC 14.3.0, the same two objects crash with the library first on the link line and run cleanly with it last. Ship a `-fno-rtti` library with public polymorphic types and every consumer building with default flags is one `typeid` away from this. Whether a library is built that way is part of its API contract.
 
 Then there is the standard library. libstdc++ and libc++ both remove `std::any::type()` and `std::function::target_type()` under `-fno-rtti`, which at least fails loudly. `std::get_deleter` is where they part ways: libc++ removes it, while libstdc++ keeps it and [returns null unconditionally](https://gcc.gnu.org/git/?p=gcc.git;a=blob;f=libstdc%2B%2B-v3/include/bits/shared_ptr.h;hb=releases/gcc-15.2.0#l96). Code that compiles under both flags quietly behaves differently.
 
