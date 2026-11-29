@@ -19,7 +19,7 @@ A `dynamic_cast` that misses costs 29 times the single bit test that HotSpot-sty
 
 ## Impact: Speed
 
-Speed is the subtler question. The flag changes nothing about code that compiles both ways, because virtual calls are identical. What matters is what you replace `dynamic_cast` with, and the usual answer is a type tag. A plain enum works for flat hierarchies; for deep ones, a tag *set* does better. Every class gets a bit, each constructor adds its own on the way up, and the finished object carries the set of every class it is an instance of. A checked downcast then becomes a single bit test against a constant. HotSpot calls its version `FakeRttiSupport`, and [an earlier post]({% post_url 2026-05-12-lazy-resolution-resolve-once-dispatch-forever %}) walks through it. Stripped down to its core, it drops into any hierarchy:
+Speed is a subtler question than [size]({% post_url 2026-07-28-the-null-slot-what-fno-rtti-actually-removes %}#impact-size-load-time-build-time). The flag changes nothing about code that compiles both ways, because virtual calls are identical. What matters is what you replace `dynamic_cast` with, and the usual answer is a type tag. A plain enum works for flat hierarchies; for deep ones, a tag *set* does better. Every class gets a bit, each constructor adds its own on the way up, and the finished object carries the set of every class it is an instance of. A checked downcast then becomes a single bit test against a constant. HotSpot calls its version `FakeRttiSupport`, and [an earlier post]({% post_url 2026-05-12-lazy-resolution-resolve-once-dispatch-forever %}) walks through it. Stripped down to its core, it drops into any hierarchy:
 
 ```cpp
 template<typename Tag>

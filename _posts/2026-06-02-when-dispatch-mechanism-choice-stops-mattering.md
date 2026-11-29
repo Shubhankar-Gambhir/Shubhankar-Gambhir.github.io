@@ -218,7 +218,7 @@ The sort costs O(N log N) once. For large N with a small number of types, it can
 
 ### Limitations
 
-These benchmarks used 3 plugin types. Three is the minimum for meaningful polymorphism, but real systems may have 8, 15, or more. With more types, the branch miss rate climbs higher (the predictor has more targets to track). The relative ranking is likely to hold (the structural differences between mechanisms don't change with type count), but the absolute numbers will be worse, and the gap between mechanisms may widen as BTB pressure increases.
+These benchmarks used 3 plugin types, which is few: real systems may have 8, 15, or more. With more types, the branch miss rate climbs higher (the predictor has more targets to track). The relative ranking is likely to hold (the structural differences between mechanisms don't change with type count), but the absolute numbers will be worse, and the gap between mechanisms may widen as BTB pressure increases.
 
 ---
 
