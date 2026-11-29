@@ -5,10 +5,8 @@ last_modified_at: 2026-10-01
 categories: [C++, Performance]
 tags: [rtti, dynamic-cast, typeid, vtable, abi, openjdk, hotspot, llvm, clang, reflection, relocations]
 description: >-
-  Clang's experimental flags that delete the null slot or make vtables relative, what C++26
-  static reflection can and cannot replace, how OpenJDK builds HotSpot without RTTI (a tag set,
-  kind fields, C2's class ids, and a Windows build that kept RTTI on by accident), how other
-  large projects handle the flag, and what -fno-rtti actually buys.
+  Clang flags that delete the null slot, what C++26 reflection can and cannot replace, and
+  how OpenJDK builds HotSpot without RTTI.
 image:
   path: /assets/img/og/what-comes-after-fno-rtti-and-how-openjdk-lives-without-rtti.png
   alt: "What Comes After -fno-rtti, and How OpenJDK Lives Without RTTI"

@@ -4,10 +4,8 @@ date: 2026-06-15
 categories: [C++, Performance]
 tags: [alignment, skylake, dsb, micro-op-cache, cache-line, perf-stat, front-end, uops-not-delivered]
 description: >-
-  Part 6 blamed code alignment for a phantom swing in the dispatch benchmarks. Placing a
-  single function at every offset in a cache line turns up a step function: 2.392 ns below
-  a threshold, 2.870 ns above it. Skylake PMU counters trace the 0.478 ns cliff to a 38-byte
-  function body spilling across a 64-byte cache line, and rule out Part 6's explanation.
+  A 38-byte function crossing a 64-byte cache line costs 0.478 ns on Skylake. PMU counters
+  trace the cliff and rule out Part 6's explanation.
 image:
   path: /assets/img/og/the-alignment-cliff-code-alignment-and-the-skylake-micro-op-cache.png
   alt: "The Alignment Cliff: Tracing a 0.478 ns Penalty to Skylake's Micro-Op Cache"

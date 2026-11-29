@@ -5,9 +5,7 @@ categories: [C++, Performance]
 tags: [concurrency, queue, lock-free, ring-buffer, cas, atomics, benchmarks, arm]
 description: >-
   Vyukov's bounded MPMC ring moves an int64_t in 90 ns on a two-socket Xeon and 32 ns on
-  ARM when uncontended, and stays within 1.4x across the Xeon's contended mixes. It still
-  loses fan-in to a deque behind one mutex, and re-running the ARM numbers overturned one
-  of Part 1's conclusions.
+  ARM uncontended, yet still loses fan-in to a deque behind one mutex.
 image:
   path: /assets/img/og/the-ring-that-doesnt-allocate-benchmarking-a-bounded-mpmc-queue.png
   alt: "The Ring That Doesn't Allocate: Benchmarking a Bounded MPMC Queue"

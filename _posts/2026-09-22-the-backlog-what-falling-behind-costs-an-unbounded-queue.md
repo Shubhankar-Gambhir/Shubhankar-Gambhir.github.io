@@ -4,10 +4,8 @@ date: 2026-09-22
 categories: [C++, Performance]
 tags: [concurrency, queue, payload, memcpy, glibc, malloc, page-faults, ring-buffer, benchmarks, arm]
 description: >-
-  What a 4 KB queue payload compiles to, and what happens when consumers that copy it
-  inside a lock fall behind. On two ARM machines with glibc 2.39, an unbounded queue grew
-  until the kernel's OOM killer took it, while the bounded ring, which never asks the
-  allocator for memory, was the fastest queue in every 4 KB mix on the Xeon.
+  With 4 KB payloads and slow consumers, an unbounded queue grew on ARM until the OOM
+  killer took it. The bounded ring never asks the allocator for memory.
 image:
   path: /assets/img/og/the-backlog-what-falling-behind-costs-an-unbounded-queue.png
   alt: "The Backlog: What Falling Behind Costs an Unbounded Queue"

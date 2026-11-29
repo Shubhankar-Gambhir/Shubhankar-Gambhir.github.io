@@ -4,9 +4,8 @@ date: 2026-05-12
 categories: [C++, Performance]
 tags: [dispatch, lazy-resolution, crtp, function-pointer, assembly, openjdk, benchmarks]
 description: >-
-  Self-patching function pointers for zero-cost C++ dispatch after first call.
-  Assembly analysis, a one-time 43-69 ns resolution cost, thread safety, and how OpenJDK
-  uses this pattern for GC barrier resolution.
+  Self-patching function pointers make C++ dispatch zero-cost after the first call. The
+  assembly, a one-time 43-69 ns resolution cost, and how OpenJDK uses it.
 mermaid: true
 image:
   path: /assets/img/og/lazy-resolution-resolve-once-dispatch-forever.png

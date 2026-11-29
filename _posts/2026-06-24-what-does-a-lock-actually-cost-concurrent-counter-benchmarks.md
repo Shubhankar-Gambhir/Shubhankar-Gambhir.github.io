@@ -4,9 +4,8 @@ date: 2026-06-24
 categories: [C++, Performance]
 tags: [concurrency, mutex, atomic, false-sharing, cache-line, memory-ordering, benchmarks, cpp20, arm, striped-counter]
 description: >-
-  Four concurrent counter implementations (mutex, atomic, and LongAdder-style striped)
-  measured across thread counts on x86 and ARM. False sharing costs 31x. relaxed vs seq_cst
-  costs nothing for RMW, and the disassembly explains why. Real numbers, real hardware.
+  Mutex, atomic, and striped counters on x86 and ARM. False sharing costs 31x; relaxed vs
+  seq_cst costs nothing for RMW, and the disassembly shows why.
 image:
   path: /assets/img/og/what-does-a-lock-actually-cost-concurrent-counter-benchmarks.png
   alt: "What Does a Lock Actually Cost? Benchmarking Concurrent Counters in C++"

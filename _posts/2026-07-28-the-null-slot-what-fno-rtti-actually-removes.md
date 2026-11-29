@@ -5,10 +5,8 @@ last_modified_at: 2026-10-01
 categories: [C++, Performance]
 tags: [rtti, dynamic-cast, typeid, abi, vtable, openjdk, hotspot, gcc, clang, libstdc++, libc++, elf, relocations, benchmarks]
 description: >-
-  What -fno-rtti actually does to a binary (the typeinfo objects and name strings go, the
-  vtable keeps its typeinfo slot and leaves it null, exceptions still emit typeinfo), why large
-  projects switch it off, the mixing failure that links clean and segfaults, and what the flag
-  saves in size, load time and build time on a synthetic library and on OpenJDK's libjvm.so.
+  -fno-rtti deletes typeinfo objects but leaves the vtable's typeinfo slot null. What else
+  goes, the mix that links clean and segfaults, and what it saves.
 image:
   path: /assets/img/og/the-null-slot-what-fno-rtti-actually-removes.png
   alt: "The Null Slot: What -fno-rtti Actually Removes"

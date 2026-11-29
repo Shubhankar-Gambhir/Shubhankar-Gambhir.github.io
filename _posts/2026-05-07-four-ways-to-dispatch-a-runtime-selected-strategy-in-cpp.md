@@ -4,9 +4,8 @@ date: 2026-05-07
 categories: [C++, Performance]
 tags: [dispatch, virtual, crtp, variant, function-pointer, benchmarks, assembly, openjdk]
 description: >-
-  Virtual vs CRTP vs std::variant vs function pointer: which C++ dispatch
-  mechanism is fastest? Benchmarks, generated assembly, compile times, and a
-  decision framework for the strategy pattern in performance-critical code.
+  Virtual vs CRTP vs std::variant vs function pointer: which C++ dispatch mechanism is
+  fastest? Benchmarks, generated assembly, and compile times.
 mermaid: true
 image:
   path: /assets/img/og/four-ways-to-dispatch-a-runtime-selected-strategy-in-cpp.png

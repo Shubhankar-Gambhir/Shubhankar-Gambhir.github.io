@@ -4,10 +4,8 @@ date: 2026-06-10
 categories: [C++, Performance]
 tags: [dispatch, alignment, benchmarks, perf-stat, cache-line, dsb, microbenchmark]
 description: >-
-  Virtual dispatch measured 2.87 ns on GCC 11 and 2.39 ns on GCC 13. Same source,
-  same flags, same hardware. The investigation that traced a phantom 20% swing
-  to code alignment artifacts, and what it means for every C++ microbenchmark you've
-  trusted.
+  Virtual dispatch measured 2.87 ns on GCC 11 and 2.39 ns on GCC 13 with the same source,
+  flags, and hardware. Tracing a phantom 20% swing to code alignment.
 image:
   path: /assets/img/og/the-048-ns-ghost-how-code-alignment-broke-our-dispatch-benchmarks.png
   alt: "The 0.48 ns Ghost: How Code Alignment Broke Our Dispatch Benchmarks"

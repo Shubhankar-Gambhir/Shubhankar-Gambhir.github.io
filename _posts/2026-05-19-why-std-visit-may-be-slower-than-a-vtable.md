@@ -4,9 +4,8 @@ date: 2026-05-19
 categories: [C++, Performance]
 tags: [dispatch, variant, virtual, assembly, stdlib, libstdc++, libc++, benchmarks]
 description: >-
-  std::variant is stack-allocated with no vtable, so why does std::visit lose
-  to virtual dispatch on GCC 11? We crack open the assembly and the stdlib
-  source to find out.
+  std::variant needs no vtable, so why does std::visit lose to virtual dispatch on GCC 11?
+  The answer is in the assembly and the stdlib source.
 redirect_from:
   - /posts/why-std-visit-is-slower-than-a-vtable/
 image:

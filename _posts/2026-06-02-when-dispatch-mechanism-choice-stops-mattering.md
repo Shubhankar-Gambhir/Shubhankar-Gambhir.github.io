@@ -5,9 +5,8 @@ categories: [C++, Performance]
 tags: [dispatch, virtual, crtp, variant, function-pointer, benchmarks, branch-prediction]
 mermaid: true
 description: >-
-  The benchmarks in Parts 1-4 always dispatched to a single plugin type. Here's
-  what happens when you mix multiple plugins in the same hot loop, and which
-  dispatch mechanism degrades most gracefully.
+  Parts 1-4 always dispatched to a single plugin type. What happens when several share one
+  hot loop, and which mechanism degrades most gracefully?
 image:
   path: /assets/img/og/when-dispatch-mechanism-choice-stops-mattering.png
   alt: "When Dispatch Mechanism Choice Stops Mattering"

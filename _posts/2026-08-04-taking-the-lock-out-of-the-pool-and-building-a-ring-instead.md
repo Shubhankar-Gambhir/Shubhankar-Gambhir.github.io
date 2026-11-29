@@ -4,10 +4,8 @@ date: 2026-08-04
 categories: [C++, Performance]
 tags: [concurrency, queue, lock-free, treiber-stack, ring-buffer, cas, atomics, benchmarks, arm]
 description: >-
-  A node pool with its mutex swapped for a correct lock-free free list beats the mutex
-  version in all nine producer/consumer mixes on a single-node ARM machine and loses seven
-  of nine on a two-socket Xeon. On ARM, plain new/delete still beats every pool design.
-  Then the design of Vyukov's bounded MPMC ring, which skips the allocator altogether.
+  A lock-free node pool beats its mutex version in all nine mixes on ARM and loses seven
+  of nine on a two-socket Xeon. Then the design of Vyukov's MPMC ring.
 image:
   path: /assets/img/og/taking-the-lock-out-of-the-pool-and-building-a-ring-instead.png
   alt: "Taking the Lock Out of the Pool, and Building a Ring Instead"

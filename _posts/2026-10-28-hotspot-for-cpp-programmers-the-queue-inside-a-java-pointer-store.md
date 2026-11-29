@@ -4,10 +4,8 @@ date: 2026-10-28
 categories: [C++, Concurrency]
 tags: [hotspot, jvm, openjdk, garbage-collection, g1, satb, write-barrier, assembly, concurrency, queue]
 description: >-
-  While G1 is marking, a Java pointer store first copies the old pointer into a
-  per-thread log, in a dozen instructions of hand-written barrier code and without a
-  single atomic. Concurrent marking, the race it creates, the SATB barrier that closes
-  it as C2 compiles it on JDK 27, and the buffer handoff behind the log.
+  While G1 marks, each Java pointer store logs the old pointer to a per-thread buffer in a
+  dozen instructions, with no atomics. The SATB barrier on JDK 27.
 image:
   path: /assets/img/og/hotspot-for-cpp-programmers-the-queue-inside-a-java-pointer-store.png
   alt: "HotSpot for C++ Programmers: The Queue Inside a Java Pointer Store"

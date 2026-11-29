@@ -4,10 +4,8 @@ date: 2026-09-10
 categories: [C++, Performance]
 tags: [concurrency, queue, payload, memcpy, glibc, malloc, page-faults, ring-buffer, benchmarks]
 description: >-
-  Every queue in the lab copies its payload twice, from 8 bytes up to 4 KB. On a
-  two-socket Xeon, moving one of those copies out of a two-lock queue's head lock is worth
-  1.54x at 4 KB, but only once glibc 2.28's allocator is held still: with default settings
-  it flipped the same cell between fast and seven times slower from one process to the next.
+  Moving one payload copy out of a two-lock queue's head lock is worth 1.54x at 4 KB on a
+  Xeon, but only once glibc 2.28's allocator is held still.
 image:
   path: /assets/img/og/the-copy-and-the-backlog-what-a-bigger-payload-does-to-a-concurrent-queue.png
   alt: "The Copy: What a Bigger Payload Does to a Concurrent Queue"

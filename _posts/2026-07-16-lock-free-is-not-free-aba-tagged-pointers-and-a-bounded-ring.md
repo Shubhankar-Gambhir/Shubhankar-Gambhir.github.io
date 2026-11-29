@@ -4,10 +4,8 @@ date: 2026-07-16
 categories: [C++, Performance]
 tags: [concurrency, queue, lock-free, aba, treiber-stack, tagged-pointer, cas, atomics, benchmarks, arm]
 description: >-
-  I replaced a mutex with a textbook Treiber stack and it silently lost 83 percent of the
-  items pushed through it. Here is the ABA bug, a reproducer that measures which thread
-  mixes trigger it on three machines, and the tagged-pointer fix that borrows the top
-  sixteen bits of every pointer for a version counter.
+  A textbook Treiber stack silently lost 83 percent of the items pushed through it. The
+  ABA bug, a reproducer on three machines, and the tagged-pointer fix.
 mermaid: true
 image:
   path: /assets/img/og/lock-free-is-not-free-aba-tagged-pointers-and-a-bounded-ring.png

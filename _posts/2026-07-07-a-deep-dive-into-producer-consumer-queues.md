@@ -4,10 +4,8 @@ date: 2026-07-07
 categories: [C++, Performance]
 tags: [concurrency, queue, mutex, michael-scott, two-lock-queue, object-pool, malloc, false-sharing, numa, benchmarks, arm]
 description: >-
-  Six MPMC queue variants measured across producer/consumer mixes on x86 and ARM.
-  Splitting one lock into two is 6.8x faster for fan-out and slower for fan-in. A deque
-  beats a linked list 5x uncontended. And the object pool we added to skip malloc made
-  things worse. Real numbers, real hardware.
+  Six MPMC queues on x86 and ARM. Splitting one lock into two is 6.8x faster for fan-out
+  and slower for fan-in, and the object pool made things worse.
 image:
   path: /assets/img/og/a-deep-dive-into-producer-consumer-queues.png
   alt: "A Deep Dive into Producer-Consumer Queues in C++"

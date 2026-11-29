@@ -4,11 +4,8 @@ date: 2026-11-12
 categories: [C++, Concurrency]
 tags: [concurrency, queue, producer-consumer, logging, backpressure, condition-variable, hotspot, jvm, openjdk]
 description: >-
-  Between 2020 and 2025 the JVM's asynchronous logger gave four answers to one
-  question: what happens to a message when the buffer is full? Grow, drop the oldest,
-  drop the newest, then let the user choose to stall. The review threads behind each
-  answer, the bugs that sat on the full path, and a C++ two-buffer logger that writes
-  its overload policy down.
+  Between 2020 and 2025 the JVM's async logger gave four answers to one question: what
+  happens to a message when the buffer is full?
 image:
   path: /assets/img/og/pick-two-what-your-queue-does-when-the-consumer-falls-behind.png
   alt: "Pick Two: What Your Queue Does When the Consumer Falls Behind"

@@ -4,11 +4,8 @@ date: 2026-10-13
 categories: [C++, Concurrency]
 tags: [hotspot, jvm, openjdk, threads, safepoint, handshake, jit, atomics, concurrency]
 description: >-
-  The JVM is a C++ program that starts VM, GC and compiler threads to print hello world,
-  and it keeps std::mutex, std::atomic and std::thread out of everything that matters.
-  A C++ programmer's tour of the HotSpot internals you need before reading its
-  producer-consumer queues: the thread cast, safepoints and handshakes, tiered
-  compilation, and the VM's own concurrency toolkit.
+  The JVM starts VM, GC and compiler threads to print hello world, and keeps std::mutex,
+  std::atomic and std::thread out of everything that matters.
 image:
   path: /assets/img/og/hotspot-for-cpp-programmers-a-million-lines-without-std-mutex.png
   alt: "HotSpot for C++ Programmers: A Million Lines Without std::mutex"

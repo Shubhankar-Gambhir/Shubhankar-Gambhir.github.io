@@ -5,10 +5,8 @@ last_modified_at: 2026-10-01
 categories: [C++, Performance]
 tags: [rtti, dynamic-cast, vtable, hotspot, gcc, clang, libstdc++, libc++, benchmarks]
 description: >-
-  What a checked downcast costs as a HotSpot-style tag set against dynamic_cast's exact-hit,
-  base-hit and miss paths, then how dynamic_cast's cost moved across GCC 9 to 15, Clang 22 and
-  libc++: one GCC 13 commit for the exact-type hit, libc++abi's address comparisons for the
-  hierarchy walk, and Clang's single vptr compare for final classes.
+  dynamic_cast against a HotSpot-style tag set, and how GCC 9 to 15, Clang 22 and libc++
+  changed its cost, including one GCC 13 commit for the exact hit.
 image:
   path: /assets/img/og/what-dynamic-cast-costs-and-which-runtime-decides.png
   alt: "What dynamic_cast Costs, and Which Runtime Decides"
