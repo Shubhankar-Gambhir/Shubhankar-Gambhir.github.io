@@ -1,5 +1,5 @@
 ---
-title: "HotSpot for C++ Programmers: The Queue Inside a Java Pointer Store"
+title: "HotSpot for C++ Programmers: The Queue in a Pointer Store"
 date: 2026-10-28
 categories: [C++, Concurrency]
 tags: [hotspot, jvm, openjdk, garbage-collection, g1, satb, write-barrier, assembly, concurrency, queue]
@@ -8,7 +8,7 @@ description: >-
   dozen instructions, with no atomics. The SATB barrier on JDK 27.
 image:
   path: /assets/img/og/hotspot-for-cpp-programmers-the-queue-inside-a-java-pointer-store.png
-  alt: "HotSpot for C++ Programmers: The Queue Inside a Java Pointer Store"
+  alt: "HotSpot for C++ Programmers: The Queue in a Pointer Store"
   hero: false
 ---
 
@@ -142,6 +142,6 @@ Run with `-XX:+UseG1GC -Xms2g -Xmx2g -XX:+UnlockDiagnosticVMOptions -XX:-TieredC
 
 Hardware: Intel Xeon Gold 6130 @ 2.10 GHz, Linux 5.15.
 
-**Previously:** [HotSpot for C++ Programmers: A Million Lines Without std::mutex]({% post_url 2026-10-13-hotspot-for-cpp-programmers-a-million-lines-without-std-mutex %})
+**Previously:** [HotSpot for C++ Programmers: A Million Lines, No std::mutex]({% post_url 2026-10-13-hotspot-for-cpp-programmers-a-million-lines-without-std-mutex %})
 
-**Next:** [Pick Two: What Your Queue Does When the Consumer Falls Behind]({% post_url 2026-11-12-pick-two-what-your-queue-does-when-the-consumer-falls-behind %})
+**Next:** [Pick Two: Grow, Drop, or Stall]({% post_url 2026-11-12-pick-two-what-your-queue-does-when-the-consumer-falls-behind %})

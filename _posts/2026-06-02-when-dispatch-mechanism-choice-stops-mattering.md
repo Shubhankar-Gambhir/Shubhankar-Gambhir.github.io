@@ -76,13 +76,16 @@ Virtual dispatch shows a mild increase from its monomorphic baseline (2.90 to 3.
 
 ```nasm
 ; MONOMORPHIC (Part 1): one plugin, called 100M times
-  movq   8(%rsp), %rdi          ; load the same BarrierSet* every time
-  movq   (%rdi), %rax           ; vptr (same address every iteration)
+  movq   %rbx, %rax             ; rax = i
   movl   %ebx, %edx             ; value argument
+  movq   %r12, %rdi             ; the same BarrierSet* every time, kept in r12
+  andl   $63, %eax              ; i % 64
+  leaq   0(%r13,%rax,4), %rsi   ; rsi = &heap[i % 64]
+  movq   (%r12), %rax           ; vptr (same address every iteration)
   call   *16(%rax)              ; vtable[2] (same target every iteration)
   incq   %rbx
   cmpq   $100000000, %rbx
-  jne    loop                   ; 7 instructions per iteration
+  jne    loop                   ; 10 instructions per iteration
 ```
 
 ```nasm
@@ -96,11 +99,11 @@ Virtual dispatch shows a mild increase from its monomorphic baseline (2.90 to 3.
   mov    (%rdi),%rax           ; vptr (DIFFERENT address each iteration)
   call   *0x10(%rax)           ; vtable[2] (DIFFERENT target each iteration)
   cmp    $0x5f5e100,%r15
-  jne    loop                  ; 11+ instructions per iteration
+  jne    loop                  ; 17 instructions per iteration (some omitted here)
 ```
 [Benchmark source →](https://github.com/Shubhankar-Gambhir/cpp-dispatch-benchmark)
 
-The vtable lookup is identical in both cases: load vptr, indirect call through vtable entry. What changes is everything before it. The monomorphic version loads one known pointer from the stack. The polymorphic version chases two extra indirections: one into the pattern array, one into the plugins array. More importantly, the branch predictor now sees a different `call *` target every three iterations instead of the same one. A period-3 pattern is easy enough to predict, so the cost stays modest.
+The vtable lookup is identical in both cases: load vptr, indirect call through vtable entry. What changes is everything before it. The monomorphic version keeps one known pointer in a register. The polymorphic version chases two extra indirections: one into the pattern array, one into the plugins array. More importantly, the branch predictor now sees a different `call *` target every three iterations instead of the same one. A period-3 pattern is easy enough to predict, so the cost stays modest.
 
 ## Weighted 90/10
 
@@ -223,6 +226,6 @@ These benchmarks used 3 plugin types. Three is the minimum for meaningful polymo
 
 **Series start:** [Four Ways to Dispatch a Runtime-Selected Strategy in C++]({% post_url 2026-05-07-four-ways-to-dispatch-a-runtime-selected-strategy-in-cpp %})
 
-**Previously:** [Your Stdlib Implementation Matters More Than the Dispatch Pattern]({% post_url 2026-05-25-your-stdlib-implementation-matters-more-than-the-dispatch-pattern %})
+**Previously:** [Nothing Changed but the Compiler]({% post_url 2026-05-25-your-stdlib-implementation-matters-more-than-the-dispatch-pattern %})
 
-**Next:** [The 0.48 ns Ghost: How Code Alignment Broke Our Dispatch Benchmarks]({% post_url 2026-06-10-the-048-ns-ghost-how-code-alignment-broke-our-dispatch-benchmarks %})
+**Next:** [The 0.48 ns Ghost: Code Alignment Broke Our Benchmarks]({% post_url 2026-06-10-the-048-ns-ghost-how-code-alignment-broke-our-dispatch-benchmarks %})

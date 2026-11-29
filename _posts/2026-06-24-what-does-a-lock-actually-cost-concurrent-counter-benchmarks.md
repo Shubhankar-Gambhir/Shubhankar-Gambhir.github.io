@@ -1,5 +1,5 @@
 ---
-title: "What Does a Lock Actually Cost? Benchmarking Concurrent Counters in C++"
+title: "What Does a Lock Actually Cost? Concurrent Counters in C++"
 date: 2026-06-24
 categories: [C++, Performance]
 tags: [concurrency, mutex, atomic, false-sharing, cache-line, memory-ordering, benchmarks, cpp20, arm, striped-counter]
@@ -8,7 +8,7 @@ description: >-
   seq_cst costs nothing for RMW, and the disassembly shows why.
 image:
   path: /assets/img/og/what-does-a-lock-actually-cost-concurrent-counter-benchmarks.png
-  alt: "What Does a Lock Actually Cost? Benchmarking Concurrent Counters in C++"
+  alt: "What Does a Lock Actually Cost? Concurrent Counters in C++"
   hero: false
 ---
 

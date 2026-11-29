@@ -155,7 +155,7 @@ to_leaf(Base*):
         retq                                    ; return rax
 ```
 
-GCC 16.1 still emits the `__dynamic_cast` call. Marking the benchmark's most-derived class `final` takes Clang's exact hit from 5.26 ns to 0.96 ns, two cycles, which puts it in the same bracket as `is_a()`. The optimization rests on the same assumption as libc++: one vtable per class. `-fno-assume-unique-vtables` switches it off, and the commit message restricts it to the Itanium ABI because its author did not know "what guarantees are made about vfptr uniqueness" on Microsoft's. Hold that thought for [What Comes After -fno-rtti, and How OpenJDK Lives Without RTTI]({% post_url 2026-09-02-what-comes-after-fno-rtti-and-how-openjdk-lives-without-rtti %}).
+GCC 16.1 still emits the `__dynamic_cast` call. Marking the benchmark's most-derived class `final` takes Clang's exact hit from 5.26 ns to 0.96 ns, two cycles, which puts it in the same bracket as `is_a()`. The optimization rests on the same assumption as libc++: one vtable per class. `-fno-assume-unique-vtables` switches it off, and the commit message restricts it to the Itanium ABI because its author did not know "what guarantees are made about vfptr uniqueness" on Microsoft's. Hold that thought for [Life After -fno-rtti: How OpenJDK Gets By Without RTTI]({% post_url 2026-09-02-what-comes-after-fno-rtti-and-how-openjdk-lives-without-rtti %}).
 
 The compilers also disagree about where the flag's boundary sits. MSVC's `/GR-` accepts `typeid` and `dynamic_cast` on polymorphic types with warning [C4541](https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-1-c4541), "unpredictable behavior may result". Clang has a `-fno-rtti-data` mode, which is what `clang-cl /GR-` maps to, with the same philosophy: drop the data, warn, and let the code compile. It only changes anything under the Microsoft ABI, where it removes the RTTI records from vftables; on Linux it just warns. Code that builds with `/GR-` will not necessarily build with `-fno-rtti`.
 
@@ -169,4 +169,4 @@ Methodology: the cast microbenchmark is 30M iterations after a 2M warmup, 5 runs
 
 **Previously:** [The Null Slot: What -fno-rtti Actually Removes]({% post_url 2026-07-28-the-null-slot-what-fno-rtti-actually-removes %})
 
-**Next:** [What Comes After -fno-rtti, and How OpenJDK Lives Without RTTI]({% post_url 2026-09-02-what-comes-after-fno-rtti-and-how-openjdk-lives-without-rtti %})
+**Next:** [Life After -fno-rtti: How OpenJDK Gets By Without RTTI]({% post_url 2026-09-02-what-comes-after-fno-rtti-and-how-openjdk-lives-without-rtti %})

@@ -1,5 +1,5 @@
 ---
-title: "The 0.48 ns Ghost: How Code Alignment Broke Our Dispatch Benchmarks"
+title: "The 0.48 ns Ghost: Code Alignment Broke Our Benchmarks"
 date: 2026-06-10
 categories: [C++, Performance]
 tags: [dispatch, alignment, benchmarks, perf-stat, cache-line, dsb, microbenchmark]
@@ -8,7 +8,7 @@ description: >-
   flags, and hardware. Tracing a phantom 20% swing to code alignment.
 image:
   path: /assets/img/og/the-048-ns-ghost-how-code-alignment-broke-our-dispatch-benchmarks.png
-  alt: "The 0.48 ns Ghost: How Code Alignment Broke Our Dispatch Benchmarks"
+  alt: "The 0.48 ns Ghost: Code Alignment Broke Our Benchmarks"
   hero: false
 ---
 
@@ -219,4 +219,4 @@ Next time: a standalone deep-dive that isolates the alignment effect with a mini
 
 **Previously:** [When Dispatch Mechanism Choice Stops Mattering]({% post_url 2026-06-02-when-dispatch-mechanism-choice-stops-mattering %})
 
-**Next:** [The Alignment Cliff: Tracing a 0.478 ns Penalty to Skylake's Micro-Op Cache]({% post_url 2026-06-15-the-alignment-cliff-code-alignment-and-the-skylake-micro-op-cache %})
+**Next:** [The Alignment Cliff: When a Function Crosses a Cache Line]({% post_url 2026-06-15-the-alignment-cliff-code-alignment-and-the-skylake-micro-op-cache %})

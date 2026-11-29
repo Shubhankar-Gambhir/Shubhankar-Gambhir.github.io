@@ -20,14 +20,14 @@ MONO = "'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace"
 W, H = 720, 400
 SW, SH, GAP, Y0 = 200, 46, 22, 66
 
-VIRTUAL = [("load BarrierSet* from stack", "movq 8(%rsp), %rdi", False),
+VIRTUAL = [("load object ptr, compute addr", "movq 8(%rsp),%rdi; andl $63", False),
            ("load vptr from the object", "movq (%rdi), %rax", False),
            ("indirect call through vtable[2]", "call *16(%rax)", False),
            ("G1BS::store", "args in registers: 5 instructions", False)]
 VISIT = [("spill 2 locals to the capture", "movq %rbp, 16(%rsp) ...", True),
          ("load the variant's index byte", "movzbl 7(%rsp), %eax", False),
          ("indexed call into _S_vtable", "call *(%r14,%rax,8)", False),
-         ("__visit_invoke<2>", "reload 2 captures: 15 instructions", True)]
+         ("__visit_invoke<2>", "15 instr: reloads + signed %", True)]
 
 
 def text(x, y, s, t, size=12, color="text", anchor="start", weight=None, mono=False):
@@ -66,11 +66,11 @@ def mem(x, y, w, h, title, rows, t, highlight=False):
 def figure(t):
     s = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" '
          f'height="{H}" role="img" aria-label="Two call paths compiled by GCC 11.4. Virtual '
-         f'dispatch reloads the object pointer, loads the vptr, calls through vtable slot 2, '
+         f'dispatch reloads the object pointer and computes the address in the loop, loads the vptr, calls through vtable slot 2, '
          f'and the callee receives its arguments in registers and runs 5 instructions. '
          f'std::visit first stores two locals into a lambda capture struct on the stack, loads '
          f'the variant index byte, calls through the library table, and the callee reads both '
-         f'captures back from the stack and runs 15 instructions.">',
+         f'captures back from the stack and redoes the address math as a signed modulo, 15 instructions in all.">',
          f'<rect width="{W}" height="{H}" fill="{t["surface"]}"/>', "<defs>"]
     for c in ("line", "warn"):
         s.append(f'<marker id="ah-{c}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" '

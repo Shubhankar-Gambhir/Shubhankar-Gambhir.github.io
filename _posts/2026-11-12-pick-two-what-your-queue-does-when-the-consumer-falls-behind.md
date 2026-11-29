@@ -1,5 +1,5 @@
 ---
-title: "Pick Two: What Your Queue Does When the Consumer Falls Behind"
+title: "Pick Two: Grow, Drop, or Stall"
 date: 2026-11-12
 categories: [C++, Concurrency]
 tags: [concurrency, queue, producer-consumer, logging, backpressure, condition-variable, hotspot, jvm, openjdk]
@@ -8,7 +8,7 @@ description: >-
   happens to a message when the buffer is full?
 image:
   path: /assets/img/og/pick-two-what-your-queue-does-when-the-consumer-falls-behind.png
-  alt: "Pick Two: What Your Queue Does When the Consumer Falls Behind"
+  alt: "Pick Two: Grow, Drop, or Stall"
   hero: false
 ---
 
@@ -186,6 +186,6 @@ Sources: HotSpot code is linked at `jdk-27-ga` (815ff4dc). Versions are the firs
 
 No benchmarks here: every number is quoted from the linked sources. The sketch omits its `#include`s; the linked harness compiles as is.
 
-**Previously:** [HotSpot for C++ Programmers: The Queue Inside a Java Pointer Store]({% post_url 2026-10-28-hotspot-for-cpp-programmers-the-queue-inside-a-java-pointer-store %})
+**Previously:** [HotSpot for C++ Programmers: The Queue in a Pointer Store]({% post_url 2026-10-28-hotspot-for-cpp-programmers-the-queue-inside-a-java-pointer-store %})
 
 **Next:** Two Commits, One Day: The Queue HotSpot Added and the Queue It Deleted (coming soon)

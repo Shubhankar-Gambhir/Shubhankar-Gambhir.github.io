@@ -1,5 +1,5 @@
 ---
-title: "The Alignment Cliff: Tracing a 0.478 ns Penalty to Skylake's Micro-Op Cache"
+title: "The Alignment Cliff: When a Function Crosses a Cache Line"
 date: 2026-06-15
 categories: [C++, Performance]
 tags: [alignment, skylake, dsb, micro-op-cache, cache-line, perf-stat, front-end, uops-not-delivered]
@@ -8,7 +8,7 @@ description: >-
   trace the cliff and rule out Part 6's explanation.
 image:
   path: /assets/img/og/the-alignment-cliff-code-alignment-and-the-skylake-micro-op-cache.png
-  alt: "The Alignment Cliff: Tracing a 0.478 ns Penalty to Skylake's Micro-Op Cache"
+  alt: "The Alignment Cliff: When a Function Crosses a Cache Line"
   hero: false
 ---
 
@@ -254,6 +254,6 @@ The benchmark source, sweep scripts, and result CSVs are in the [companion repo]
 
 **Series start:** [Four Ways to Dispatch a Runtime-Selected Strategy in C++]({% post_url 2026-05-07-four-ways-to-dispatch-a-runtime-selected-strategy-in-cpp %})
 
-**Previously:** [The 0.48 ns Ghost: How Code Alignment Broke Our Dispatch Benchmarks]({% post_url 2026-06-10-the-048-ns-ghost-how-code-alignment-broke-our-dispatch-benchmarks %})
+**Previously:** [The 0.48 ns Ghost: Code Alignment Broke Our Benchmarks]({% post_url 2026-06-10-the-048-ns-ghost-how-code-alignment-broke-our-dispatch-benchmarks %})
 
-**Next:** [What Does a Lock Actually Cost? Benchmarking Concurrent Counters in C++]({% post_url 2026-06-24-what-does-a-lock-actually-cost-concurrent-counter-benchmarks %}). The dispatch series ends here; the next post moves from dispatch to concurrency.
+**Next:** [What Does a Lock Actually Cost? Concurrent Counters in C++]({% post_url 2026-06-24-what-does-a-lock-actually-cost-concurrent-counter-benchmarks %}). The dispatch series ends here; the next post moves from dispatch to concurrency.

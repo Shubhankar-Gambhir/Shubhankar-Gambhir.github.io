@@ -27,6 +27,9 @@ Virtual dispatch is the baseline everyone knows. Here's the hot loop from our be
 ```nasm
 .L36:
     movq  8(%rsp), %rdi          ; load BarrierSet* from stack
+    movq  %rbx, %rax             ; i
+    andl  $63, %eax              ; i % 64: a loop counter is never negative
+    leaq  0(%rbp,%rax,4), %rsi   ; addr = &heap[i % 64]
     movq  (%rdi), %rax           ; LOAD 1: vptr from object
     movl  %ebx, %edx             ; value argument
     call  *16(%rax)              ; LOAD 2: vtable[2] -> indirect call
@@ -68,8 +71,8 @@ Before the call itself:
 
 3. **An indexed indirect call** (`call *(%r14,%rax,8)`) uses the discriminant to index into a function pointer table at `%r14`. This is `_S_vtable`, a compile-time generated array of function pointers, one per alternative.
 
-![Two call paths compiled by GCC 11.4. Virtual dispatch reloads the object pointer, loads the vptr, calls through vtable slot 2, and the callee receives its arguments in registers and runs 5 instructions. std::visit first stores two locals into a lambda capture struct on the stack, loads the variant index byte, calls through the library's function pointer table, and the callee reads both captures back from the stack and runs 15 instructions.](/assets/img/visit-vs-vtable-light.svg){: .light w="720" h="400" }
-![Two call paths compiled by GCC 11.4. Virtual dispatch reloads the object pointer, loads the vptr, calls through vtable slot 2, and the callee receives its arguments in registers and runs 5 instructions. std::visit first stores two locals into a lambda capture struct on the stack, loads the variant index byte, calls through the library's function pointer table, and the callee reads both captures back from the stack and runs 15 instructions.](/assets/img/visit-vs-vtable-dark.svg){: .dark w="720" h="400" }
+![Two call paths compiled by GCC 11.4. Virtual dispatch reloads the object pointer and computes the address in the loop, loads the vptr, calls through vtable slot 2, and the callee receives its arguments in registers and runs 5 instructions. std::visit first stores two locals into a lambda capture struct on the stack, loads the variant index byte, calls through the library's function pointer table, and the callee reads both captures back from the stack and redoes the address math as a signed modulo, 15 instructions in all.](/assets/img/visit-vs-vtable-light.svg){: .light w="720" h="400" }
+![Two call paths compiled by GCC 11.4. Virtual dispatch reloads the object pointer and computes the address in the loop, loads the vptr, calls through vtable slot 2, and the callee receives its arguments in registers and runs 5 instructions. std::visit first stores two locals into a lambda capture struct on the stack, loads the variant index byte, calls through the library's function pointer table, and the callee reads both captures back from the stack and redoes the address math as a signed modulo, 15 instructions in all.](/assets/img/visit-vs-vtable-dark.svg){: .dark w="720" h="400" }
 
 ## Inside the Stdlib: How std::visit Dispatches
 
@@ -167,7 +170,7 @@ G1BS::store(int*, int):                          ; virtual dispatch callee
     ret
 ```
 
-Five instructions, with the arguments arriving in registers. The variant version does the same logical work in 15 instructions because it has to recover `addr` and `value` from the lambda capture on the stack.
+Five instructions, arguments in registers; the loop already computed the address. The variant callee needs 15: it reloads `addr` and `value` from the lambda capture and redoes the address math as a five-instruction signed modulo, since `i` read through a reference is no longer known to be non-negative.
 
 `perf stat` confirms this. Running both benchmarks on the same hardware (Xeon Gold 6130, pinned to core 0, 100M iterations with G1 barriers):
 
@@ -199,7 +202,7 @@ That matters because the compiler can't inline through a function pointer call a
 
 libstdc++ at least has a path to optimization (GCC 12 added a switch for small variants, as we'll see in [Part 4]({% post_url 2026-05-25-your-stdlib-implementation-matters-more-than-the-dispatch-pattern %})). libc++ has no such path in its headers. On macOS, where Clang defaults to libc++, this is the dispatch path your variant code uses unless you explicitly link against libstdc++.
 
-**Update (June 2026):** LLVM has taken a different approach. Instead of adding a switch path to libc++'s headers (which was [tried and reverted twice](https://github.com/llvm/llvm-project/commit/9c09757bca) due to debug build binary size), LLVM now has a mid-level optimizer pass called JumpTableToSwitch that recognizes the function-pointer-table pattern and transforms it to a switch automatically. The pass was [enabled by default](https://github.com/llvm/llvm-project/pull/190674) in April 2026 (after [several revert cycles](https://github.com/llvm/llvm-project/commit/a80d2a719374)) and will ship in a future Clang release. This solves the problem at the optimizer level: libc++ keeps its compact headers and small debug builds, and the optimizer recovers the switch form at `-O2`. Thanks to [Reid Kleckner](https://reidkleckner.dev) for pointing this out.
+**Update (June 2026):** LLVM has taken a different approach. Instead of adding a switch path to libc++'s headers (which was [tried and reverted twice](https://github.com/llvm/llvm-project/commit/9c09757bca) due to debug build binary size), LLVM now has a mid-level optimizer pass called JumpTableToSwitch that recognizes the function-pointer-table pattern and transforms it to a switch automatically. The pass was [enabled by default](https://github.com/llvm/llvm-project/pull/190674) in April 2026 (after [several revert cycles](https://github.com/llvm/llvm-project/commit/a80d2a719374)) and will ship in a future Clang release. Thanks to [Reid Kleckner](https://reidkleckner.dev) for pointing this out.
 
 ## The valueless_by_exception Tax
 
@@ -255,7 +258,7 @@ Side by side:
 | **Valueless check** | None; vtable pointer is always valid | Elided for trivially copyable types (libstdc++); always present (libc++) |
 | **Storage** | Heap-allocated, pointer indirection | Stack-allocated, cache-local |
 
-`std::visit` has *fewer* dependent dispatch loads than virtual: its discriminant and table base are independent, while virtual's vtable lookup must wait for the vptr load. The 28% comes from the lambda capture indirection. Virtual dispatch passes arguments in registers: 5 instructions in the callee versus 15.
+`std::visit` has *fewer* dependent dispatch loads than virtual: its discriminant and table base are independent, while virtual's vtable lookup must wait for the vptr load. The 28% comes from the lambda capture indirection.
 
 The last row is the one that makes `std::variant` attractive: no heap allocation, no pointer indirection for the data itself. For access patterns that read the stored value frequently but dispatch infrequently, variant wins. But for dispatch-heavy hot paths where every call goes through `std::visit`, the dispatch mechanism's overhead outweighs the storage advantage.
 
@@ -273,4 +276,4 @@ All of this is GCC 11's libstdc++. GCC 12 added a switch-based fast path that sk
 
 **Previously:** [Lazy Resolution: Resolve Once, Dispatch Forever]({% post_url 2026-05-12-lazy-resolution-resolve-once-dispatch-forever %}). Self-patching function pointers that resolve on first call and dispatch at zero cost forever after.
 
-**Next:** [Your Stdlib Implementation Matters More Than the Dispatch Pattern]({% post_url 2026-05-25-your-stdlib-implementation-matters-more-than-the-dispatch-pattern %}). GCC 12 added a switch optimization that inverted the result. Variant went from the slowest mechanism to the fastest. Same source code, same hardware.
+**Next:** [Nothing Changed but the Compiler]({% post_url 2026-05-25-your-stdlib-implementation-matters-more-than-the-dispatch-pattern %}). GCC 12 added a switch optimization that inverted the result. Variant went from the slowest mechanism to the fastest. Same source code, same hardware.

@@ -138,7 +138,7 @@ _Capacity 8. The producer holding ticket 10 claimed cell 2 and was preempted bef
 
 Other producers keep filling the cells after it until the ring laps around to the stuck one, and then they stop too. One preempted thread can stall the whole queue, which makes the ring blocking in the formal sense, for all that it never takes a lock.
 
-How fast that is in practice, and where it still loses, is in [The Ring That Doesn't Allocate: Benchmarking a Bounded MPMC Queue]({% post_url 2026-08-25-the-ring-that-doesnt-allocate-benchmarking-a-bounded-mpmc-queue %}).
+How fast that is in practice, and where it still loses, is in [The Ring That Doesn't Allocate]({% post_url 2026-08-25-the-ring-that-doesnt-allocate-benchmarking-a-bounded-mpmc-queue %}).
 
 ---
 
@@ -150,4 +150,4 @@ Methodology: 1M items per producer, 5 runs after warmup, median reported, each t
 
 **Previously:** [Lock-Free Is Not Free: ABA and Tagged Pointers]({% post_url 2026-07-16-lock-free-is-not-free-aba-tagged-pointers-and-a-bounded-ring %})
 
-**Next:** [The Ring That Doesn't Allocate: Benchmarking a Bounded MPMC Queue]({% post_url 2026-08-25-the-ring-that-doesnt-allocate-benchmarking-a-bounded-mpmc-queue %})
+**Next:** [The Ring That Doesn't Allocate]({% post_url 2026-08-25-the-ring-that-doesnt-allocate-benchmarking-a-bounded-mpmc-queue %})

@@ -1,5 +1,5 @@
 ---
-title: "Your Stdlib Implementation Matters More Than the Dispatch Pattern"
+title: "Nothing Changed but the Compiler"
 date: 2026-05-25
 categories: [C++, Performance]
 tags: [dispatch, variant, virtual, stdlib, libstdc++, libc++, benchmarks, gcc]
@@ -8,7 +8,7 @@ description: >-
   fastest on GCC 12. Nothing changed but the compiler.
 image:
   path: /assets/img/og/your-stdlib-implementation-matters-more-than-the-dispatch-pattern.png
-  alt: "Your Stdlib Implementation Matters More Than the Dispatch Pattern"
+  alt: "Nothing Changed but the Compiler"
   hero: false
 ---
 

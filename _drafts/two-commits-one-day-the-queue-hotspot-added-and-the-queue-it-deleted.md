@@ -197,6 +197,6 @@ Sources: HotSpot code is linked at `jdk-27-ga` (815ff4dc) where it is current, a
 
 No benchmarks in this post: every number is quoted from the linked sources. The C++ sketch is shown in full above, minus its `#include`s and its stress harness.
 
-**Previously:** Pick Two: What Your Queue Does When the Consumer Falls Behind
+**Previously:** Pick Two: Grow, Drop, or Stall
 
 **Next:** HotSpot for C++ Programmers (coming soon)

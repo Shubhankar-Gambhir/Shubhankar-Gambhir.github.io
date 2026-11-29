@@ -1,5 +1,5 @@
 ---
-title: "The Ring That Doesn't Allocate: Benchmarking a Bounded MPMC Queue"
+title: "The Ring That Doesn't Allocate"
 date: 2026-08-25
 categories: [C++, Performance]
 tags: [concurrency, queue, lock-free, ring-buffer, cas, atomics, benchmarks, arm]
@@ -8,7 +8,7 @@ description: >-
   ARM uncontended, yet still loses fan-in to a deque behind one mutex.
 image:
   path: /assets/img/og/the-ring-that-doesnt-allocate-benchmarking-a-bounded-mpmc-queue.png
-  alt: "The Ring That Doesn't Allocate: Benchmarking a Bounded MPMC Queue"
+  alt: "The Ring That Doesn't Allocate"
   hero: false
 ---
 

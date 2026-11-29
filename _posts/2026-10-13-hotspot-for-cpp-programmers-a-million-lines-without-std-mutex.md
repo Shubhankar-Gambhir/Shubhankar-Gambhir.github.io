@@ -1,5 +1,5 @@
 ---
-title: "HotSpot for C++ Programmers: A Million Lines Without std::mutex"
+title: "HotSpot for C++ Programmers: A Million Lines, No std::mutex"
 date: 2026-10-13
 categories: [C++, Concurrency]
 tags: [hotspot, jvm, openjdk, threads, safepoint, handshake, jit, atomics, concurrency]
@@ -8,7 +8,7 @@ description: >-
   std::atomic and std::thread out of everything that matters.
 image:
   path: /assets/img/og/hotspot-for-cpp-programmers-a-million-lines-without-std-mutex.png
-  alt: "HotSpot for C++ Programmers: A Million Lines Without std::mutex"
+  alt: "HotSpot for C++ Programmers: A Million Lines, No std::mutex"
   hero: false
 ---
 
@@ -118,4 +118,4 @@ Source: OpenJDK [`jdk-27-ga`](https://github.com/openjdk/jdk/tree/jdk-27-ga) (`8
 
 Hardware: Intel Xeon Gold 6130 @ 2.10 GHz, Linux 5.15.
 
-**Next:** [HotSpot for C++ Programmers: The Queue Inside a Java Pointer Store]({% post_url 2026-10-28-hotspot-for-cpp-programmers-the-queue-inside-a-java-pointer-store %})
+**Next:** [HotSpot for C++ Programmers: The Queue in a Pointer Store]({% post_url 2026-10-28-hotspot-for-cpp-programmers-the-queue-inside-a-java-pointer-store %})

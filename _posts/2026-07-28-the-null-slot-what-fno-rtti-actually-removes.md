@@ -100,7 +100,7 @@ The Itanium ABI matches catch handlers by comparing `type_info` objects, so the 
 
 ## Why Codebases Turn It Off, and Who Should
 
-Almost nobody disables RTTI by itself. Every project surveyed in [What Comes After -fno-rtti, and How OpenJDK Lives Without RTTI]({% post_url 2026-09-02-what-comes-after-fno-rtti-and-how-openjdk-lives-without-rtti %}) (Chromium and V8, Firefox, LLVM, Android's platform build, WebKit, Fuchsia and OpenJDK) pairs `-fno-rtti` with `-fno-exceptions`. The reasons fall into three groups, and they are not equally convincing.
+Almost nobody disables RTTI by itself. Every project surveyed in [Life After -fno-rtti: How OpenJDK Gets By Without RTTI]({% post_url 2026-09-02-what-comes-after-fno-rtti-and-how-openjdk-lives-without-rtti %}) (Chromium and V8, Firefox, LLVM, Android's platform build, WebKit, Fuchsia and OpenJDK) pairs `-fno-rtti` with `-fno-exceptions`. The reasons fall into three groups, and they are not equally convincing.
 
 The first is size. Every polymorphic class drags along a name string, a `type_info` object and four relocations, and the next section measures what that adds up to. It is real, and on a real binary it is small.
 

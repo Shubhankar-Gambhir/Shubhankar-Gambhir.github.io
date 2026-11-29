@@ -1,5 +1,5 @@
 ---
-title: "What Comes After -fno-rtti, and How OpenJDK Lives Without RTTI"
+title: "Life After -fno-rtti: How OpenJDK Gets By Without RTTI"
 date: 2026-09-02
 last_modified_at: 2026-10-01
 categories: [C++, Performance]
@@ -9,7 +9,7 @@ description: >-
   how OpenJDK builds HotSpot without RTTI.
 image:
   path: /assets/img/og/what-comes-after-fno-rtti-and-how-openjdk-lives-without-rtti.png
-  alt: "What Comes After -fno-rtti, and How OpenJDK Lives Without RTTI"
+  alt: "Life After -fno-rtti: How OpenJDK Gets By Without RTTI"
   hero: false
 ---
 
