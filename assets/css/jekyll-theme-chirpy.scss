@@ -1,3 +1,10 @@
+---
+---
+
+@use 'abstracts/variables' with (
+  $theme: '{{ site.theme_mode }}'
+);
+
 /* prettier-ignore */
 @use 'main
 {%- if jekyll.environment == 'production' -%}
@@ -5,9 +12,22 @@
 {%- endif -%}
 ';
 
+/* append your custom style below */
+
 /* Mermaid edge label background: match diagram canvas */
 .mermaid .edgeLabel rect { fill: white !important; stroke: none !important; }
 .mermaid .edgeLabel span { background: white !important; }
 
 [data-mode="dark"] .mermaid .edgeLabel rect { fill: #282828 !important; }
 [data-mode="dark"] .mermaid .edgeLabel span { background: #282828 !important; }
+
+/* Series navigation box (_includes/series-nav.html) */
+.series-nav {
+  margin: 0 0 1.5rem;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 0.5rem;
+  font-size: 0.92rem;
+}
+.series-nav summary { cursor: pointer; }
+.series-nav ol { margin: 0.5rem 0 0.1rem; padding-left: 1.4rem; }

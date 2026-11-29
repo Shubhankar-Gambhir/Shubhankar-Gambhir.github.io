@@ -177,7 +177,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--site", required=True, type=Path)
     ap.add_argument("--max-minutes", type=int, default=12)
-    ap.add_argument("--series", type=Path, default=Path(__file__).parent / "series.yml")
+    ap.add_argument("--series", type=Path,
+                    default=Path(__file__).resolve().parent.parent / "_data" / "series.yml")
     ap.add_argument("files", nargs="+", type=Path)
     args = ap.parse_args(argv)
 
@@ -189,7 +190,9 @@ def main(argv=None):
             fail = True
         for v in cold_refs(md):
             print(f"WARN {f}: {v}")
-    for v in footer_violations(args.files[0].parent, yaml.safe_load(args.series.read_text())):
+    data = yaml.safe_load(args.series.read_text())
+    series = {k: v["posts"] for k, v in data.items() if v.get("check_footers", True)}
+    for v in footer_violations(args.files[0].parent, series):
         print(f"FAIL {v}")
         fail = True
     for v in broken_anchors(args.site):

@@ -1,0 +1,30 @@
+{%- comment -%}
+  "Part N of M" box for posts listed in _data/series.yml. Rendered by _layouts/post.html
+  outside {{ content }}, so it adds nothing to Chirpy's reading time.
+{%- endcomment -%}
+{%- assign base = page.path | split: '/' | last | remove: '.md' -%}
+{%- for entry in site.data.series -%}
+  {%- assign info = entry[1] -%}
+  {%- if info.posts contains base -%}
+    {%- for name in info.posts -%}
+      {%- if name == base -%}{%- assign part = forloop.index -%}{%- endif -%}
+    {%- endfor -%}
+    <details class="series-nav">
+      <summary>Part {{ part }} of {{ info.posts | size }} in <strong>{{ info.title }}</strong></summary>
+      <ol>
+        {%- for name in info.posts -%}
+          {%- assign p = site.posts | where_exp: "q", "q.path contains name" | first -%}
+          {%- if p -%}
+            <li>
+              {%- if name == base -%}
+                <strong>{{ p.title }}</strong>
+              {%- else -%}
+                <a href="{{ p.url | relative_url }}">{{ p.title }}</a>
+              {%- endif -%}
+            </li>
+          {%- endif -%}
+        {%- endfor -%}
+      </ol>
+    </details>
+  {%- endif -%}
+{%- endfor -%}

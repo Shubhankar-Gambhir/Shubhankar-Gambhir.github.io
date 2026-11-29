@@ -15,7 +15,7 @@ image:
   hero: false
 ---
 
-Everyone describes `-fno-rtti` the same way: it disables `dynamic_cast` and `typeid`. That is true, and it is about a third of what the flag does.
+`-fno-rtti` usually gets summed up in one line: it disables `dynamic_cast` and `typeid`. That is true, and it is about a third of what the flag does.
 
 The part that surprised me is that the vtable does not get any smaller. Compile a polymorphic class with the flag and the typeinfo pointer is still there, still occupying its eight bytes, just holding null. That one detail explains the flag's nastiest failure mode, and a good deal of what follows.
 
@@ -173,7 +173,7 @@ dynamic relocations (.rela.dyn)     96.0 B/class   (4.00 relocs/class)
                                    183.8 B/class
 ```
 
-Relocations cost more than the objects they point at, and they are the part people forget. Each one is processed at load time and dirties a page in `.data.rel.ro` that the process can no longer share with anyone. On this corpus that makes `dlopen` 17 to 21 percent faster across two runs (medians of 400 loads, 295 down to 232 microseconds in the first) and leaves 30 percent fewer private-dirty pages, 148 KB down to 104 KB.
+Relocations cost more than the objects they point at, and they are the part people forget. Each one is processed at load time and dirties a page in `.data.rel.ro` that the process can no longer share with anyone. On this corpus that makes `dlopen` 17 to 21 percent faster across two runs (medians of 400 loads, 295 down to 232 microseconds in the first) and leaves 30 percent fewer private-dirty pages, 148 KB down to 104 KB. A Clang run in [the last post]({% post_url 2026-09-02-what-comes-after-fno-rtti-and-how-openjdk-lives-without-rtti %}) moved `dlopen` by 11 percent with a change that removed no relocations at all, so treat the load-time number as indicative.
 
 The percentages do not transfer. The synthetic library is almost pure vtable, since every method body is `return N;`, while a real `libjvm.so` is overwhelmingly code. The same per-class rates land at 3157 x 184 B, roughly 580 KB on a 21.7 MiB binary. That is two and a half percent, not twenty-one.
 

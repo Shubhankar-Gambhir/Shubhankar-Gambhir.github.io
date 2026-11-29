@@ -1,0 +1,39 @@
+# Blog series, in reading order. Used by _includes/series-nav.html (the "Part N of M"
+# box above each post) and by tools/post_checks.py (Previously/Next footer checks).
+# check_footers: false skips the footer check for a series whose last post links on.
+
+dispatch:
+  title: Dispatch in C++
+  check_footers: false   # Part 7's Next leads into the lock-cost post
+  posts:
+    - 2026-05-07-four-ways-to-dispatch-a-runtime-selected-strategy-in-cpp
+    - 2026-05-12-lazy-resolution-resolve-once-dispatch-forever
+    - 2026-05-19-why-std-visit-may-be-slower-than-a-vtable
+    - 2026-05-25-your-stdlib-implementation-matters-more-than-the-dispatch-pattern
+    - 2026-06-02-when-dispatch-mechanism-choice-stops-mattering
+    - 2026-06-10-the-048-ns-ghost-how-code-alignment-broke-our-dispatch-benchmarks
+    - 2026-06-15-the-alignment-cliff-code-alignment-and-the-skylake-micro-op-cache
+
+queues:
+  title: Producer-consumer queues
+  posts:
+    - 2026-07-07-a-deep-dive-into-producer-consumer-queues
+    - 2026-07-16-lock-free-is-not-free-aba-tagged-pointers-and-a-bounded-ring
+    - 2026-08-04-taking-the-lock-out-of-the-pool-and-building-a-ring-instead
+    - 2026-08-25-the-ring-that-doesnt-allocate-benchmarking-a-bounded-mpmc-queue
+    - 2026-09-10-the-copy-and-the-backlog-what-a-bigger-payload-does-to-a-concurrent-queue
+    - 2026-09-22-the-backlog-what-falling-behind-costs-an-unbounded-queue
+
+fno-rtti:
+  title: "-fno-rtti"
+  posts:
+    - 2026-07-28-the-null-slot-what-fno-rtti-actually-removes
+    - 2026-08-13-what-dynamic-cast-costs-and-which-runtime-decides
+    - 2026-09-02-what-comes-after-fno-rtti-and-how-openjdk-lives-without-rtti
+
+hotspot:
+  title: HotSpot for C++ programmers
+  posts:
+    - 2026-10-13-hotspot-for-cpp-programmers-a-million-lines-without-std-mutex
+    - 2026-10-28-hotspot-for-cpp-programmers-the-queue-inside-a-java-pointer-store
+    - 2026-11-12-pick-two-what-your-queue-does-when-the-consumer-falls-behind

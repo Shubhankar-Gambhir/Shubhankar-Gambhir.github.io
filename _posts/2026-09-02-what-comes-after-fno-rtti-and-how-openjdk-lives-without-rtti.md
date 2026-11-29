@@ -82,7 +82,7 @@ Qt went the other way. It dropped its Windows `-no-rtti` configure option in 5.9
 
 ## A Design Flag Wearing a Size Flag's Clothes
 
-Add it up and size is the weakest argument in the pile. Two and a half percent of a real binary, a single megabyte in OpenJDK's Windows attempt, weighed against losing `dynamic_cast`, a standard library with holes in it, sanitizers that quietly check less, and [a mixing failure that links clean and crashes later]({% post_url 2026-07-28-the-null-slot-what-fno-rtti-actually-removes %}). If size is all you want, `-ffunction-sections -Wl,--gc-sections` is the first thing to try, and it costs nothing socially. Relative vtables save more than `-fno-rtti` does, if you control every byte of the program.
+Add it up and size is the weakest argument in the pile. An estimated two and a half percent of a real binary, a single megabyte in OpenJDK's Windows attempt, weighed against losing `dynamic_cast`, a standard library with holes in it, sanitizers that quietly check less, and [a mixing failure that links clean and crashes later]({% post_url 2026-07-28-the-null-slot-what-fno-rtti-actually-removes %}). If size is all you want, `-ffunction-sections -Wl,--gc-sections` is the first thing to try, and it costs nothing socially. Relative vtables save more than `-fno-rtti` does, if you control every byte of the program.
 
 What the flag actually buys is an invariant the compiler enforces: no run-time type introspection anywhere in this binary. The projects that use it all made that design decision first, built their own cheap, predictable type checks, and then used the flag to keep it true.
 
