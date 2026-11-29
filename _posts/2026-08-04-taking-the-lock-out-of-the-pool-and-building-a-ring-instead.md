@@ -56,6 +56,8 @@ On the Xeon the lock-free pool beat the single-mutex pool in two mixes out of ni
 
 Beating one mutex is a low bar, though, and I already had sixteen. Put the lock-free pool against the sharded pool from Part 1 and it loses seven of nine mixes on ARM, winning only 16P x 16C and 1P x 8C. Sixteen aligned mutexes spread the traffic well enough that going lock-free on top of that buys nothing on this machine. (The 16P x 16C row on ARM is 32 threads on 16 cores, so every variant there is paying scheduler overhead, not just cache traffic.)
 
+*Update (November 2026): the sharded pool in these tables mostly isn't pooling. It pops only from the calling thread's own shard while consumers free into theirs, so producers fall back to `new` for nearly every node (99 to 100 percent in single-producer mixes, about 75 percent at 8P x 8C, in an instrumented rerun). Read its column as the allocator plus a lock, which makes the lock-free pool's losses to it a point for the allocator rather than for sixteen mutexes. A rerun with a fixed pool is planned.*
+
 The comparison that matters more is the first column against the other three, and there the two machines mostly agree. Three pool designs (one mutex, sixteen sharded mutexes, and no mutex at all), and plain `new`/`delete` beats every one of them in all nine mixes on ARM, and in five of nine on the Xeon. Part 1's diagnosis was that glibc's [per-thread arenas](https://sourceware.org/glibc/wiki/MallocInternals) already do the sharding a hand-rolled pool is trying to reinvent. Removing the lock does not change that, because the lock was never the whole problem: the pool is a single shared structure that every thread on both ends of the queue must touch, and the allocator is not.
 
 ## Not Allocating At All

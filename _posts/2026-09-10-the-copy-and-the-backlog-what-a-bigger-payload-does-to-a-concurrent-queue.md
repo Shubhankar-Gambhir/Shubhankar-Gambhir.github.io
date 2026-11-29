@@ -79,7 +79,7 @@ bool pop(T& out) {
     return true;
 }
 
-static void release(NodeD* x) {  // each node starts with refs = 2
+static void release(NodeD* x) {  // value nodes start at refs = 2, the dummy at 1
     if (x->refs.fetch_sub(1, std::memory_order_acq_rel) == 1) delete x;
 }
 ```

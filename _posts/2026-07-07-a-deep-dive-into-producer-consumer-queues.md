@@ -221,7 +221,7 @@ If the diagnosis is right, then splitting the free list should recover the loss,
 | 1P x 8C   | 836 ns | 673 ns |
 | 1P x 15C  | 783 ns | 660 ns |
 
-Reduce contention on the free-list lock and the penalty shrinks, which is as direct a confirmation as this dataset offers that the lock was the problem all along. But note the destination: even the sharded pool at 370 ns still loses to the plain `new`/`delete` two-lock queue at 282 ns.
+*Update (November 2026): this table does not show what I first thought. The sharded pool pops only from the calling thread's own shard while consumers free into theirs, so in these single-producer mixes 99 to 100 percent of producer allocations fell back to `new`: the 16-list column is mostly the allocator plus a lock. A rerun with a fixed pool is planned.* But note the destination: even the sharded pool at 370 ns still loses to the plain `new`/`delete` two-lock queue at 282 ns.
 
 On the Xeon the pooling picture is muddier. The penalty is still there in the fan-out and low-contention mixes (873 ns to 1062 ns at 1P x 15C, a 22 percent tax), but sharding on x86 ranges from neutral to actively harmful, since spreading sixteen aligned shards across two sockets invites exactly the cross-socket traffic the padding was meant to prevent.
 
