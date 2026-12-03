@@ -76,3 +76,29 @@
   text-decoration: underline dotted; text-underline-offset: 3px;
 }
 .cliff-legend { font-size: 0.82rem; color: var(--text-muted-color); margin: 0; }
+
+/* Speaking page talk timeline (_tabs/speaking.md).
+   Uses Chirpy's archive timeline colours; unlike #archives, entries wrap. */
+.talk-timeline {
+  margin: 0.75rem 0 1.5rem 0.4rem;
+  padding-left: 1.4rem;
+  border-left: 4px solid var(--timeline-color);
+}
+.talk-timeline .talk { position: relative; padding-bottom: 1.2rem; }
+.talk-timeline .talk:last-child { padding-bottom: 0.2rem; }
+.talk-timeline .talk::before {
+  content: '';
+  position: absolute;
+  left: calc(-1.4rem - 8px);
+  top: 0.3rem;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background-color: var(--timeline-node-bg);
+  box-shadow: 0 0 3px 0 #c2c6cc;
+}
+.talk-timeline time,
+.talk-timeline .talk-venue { font-size: 0.85rem; color: var(--text-muted-color); }
+.talk-timeline time { margin-right: 0.5rem; font-variant-numeric: tabular-nums; }
+.talk-timeline .talk-title { display: block; font-weight: 600; margin: 0.1rem 0; }
+.talk-timeline .talk-links { font-size: 0.9rem; }
