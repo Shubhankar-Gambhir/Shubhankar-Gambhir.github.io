@@ -89,13 +89,14 @@ GCC 13 keeps the object pointer in a callee-saved register across the loop. GCC 
 ; GCC 11 (per-iteration reload)
   mov    0x8(%rsp),%rdi          ; reload object pointer from stack
   mov    (%rdi),%rax              ; load vtable pointer
-  callq  *(%rax)                  ; indirect call
+  callq  *0x10(%rax)              ; indirect call through vtable slot 2
 
 ; GCC 13 (object pointer hoisted)
   mov    %r12,%rdi                ; object pointer in callee-saved r12
-  mov    (%rdi),%rax              ; load vtable pointer
-  callq  *(%rax)                  ; indirect call
+  mov    (%r12),%rax              ; load vtable pointer
+  callq  *0x10(%rax)              ; indirect call through vtable slot 2
 ```
+[See it on Compiler Explorer →](https://godbolt.org/z/EcqGKa4Ta) (GCC 11.4 and GCC 13.4 side by side)
 
 That's a real codegen improvement: one fewer memory access per call. But the alignment data shows the codegen improvement accounts for almost nothing of the measured timing gap. With `-falign-functions=64`, GCC 11 measures 2.40 ns and GCC 13 measures 2.39 ns. The 0.01 ns difference is within measurement noise. The remaining 0.47 ns gap (2.87 minus 2.40) is pure alignment artifact.
 

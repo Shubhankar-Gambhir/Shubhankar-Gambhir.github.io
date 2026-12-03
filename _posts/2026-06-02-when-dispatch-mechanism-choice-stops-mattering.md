@@ -87,6 +87,8 @@ Virtual dispatch shows a mild increase from its monomorphic baseline (2.90 to 3.
   cmpq   $100000000, %rbx
   jne    loop                   ; 10 instructions per iteration
 ```
+[See it on Compiler Explorer →](https://godbolt.org/z/9TjPMa4EP)
+
 
 ```nasm
 ; POLYMORPHIC (Part 5): plugin changes every iteration
@@ -101,7 +103,7 @@ Virtual dispatch shows a mild increase from its monomorphic baseline (2.90 to 3.
   cmp    $0x5f5e100,%r15
   jne    loop                  ; 17 instructions per iteration (some omitted here)
 ```
-[Benchmark source →](https://github.com/Shubhankar-Gambhir/cpp-dispatch-benchmark)
+[See it on Compiler Explorer →](https://godbolt.org/z/YGznq7sKa) · [Benchmark source →](https://github.com/Shubhankar-Gambhir/cpp-dispatch-benchmark)
 
 The vtable lookup is identical in both cases: load vptr, indirect call through vtable entry. What changes is everything before it. The monomorphic version keeps one known pointer in a register. The polymorphic version chases two extra indirections: one into the pattern array, one into the plugins array. More importantly, the branch predictor now sees a different `call *` target every three iterations instead of the same one. A period-3 pattern is easy enough to predict, so the cost stays modest.
 

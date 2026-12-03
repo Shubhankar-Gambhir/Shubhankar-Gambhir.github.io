@@ -75,6 +75,7 @@ Here's the GCC 9 hot loop (pre-switch, representative of GCC 9-11):
     ; ... loop counter update ...
     jle    .L37
 ```
+[See it on Compiler Explorer →](https://godbolt.org/z/nf93T6nTx) (GCC 9.5 and GCC 12.4 side by side)
 
 Nine instructions before the call. Two stack stores, a valueless check, and an indirect call through a function pointer table. The called function then reads those captures back from the stack.
 
@@ -91,6 +92,7 @@ Here's the GCC 12 hot loop for the same source code, same variant alternative (S
     cmpq   $100000000, %rdx
     jne    .L28
 ```
+[See it on Compiler Explorer →](https://godbolt.org/z/nf93T6nTx) (GCC 9.5 and GCC 12.4 side by side)
 
 Seven instructions total, including the loop counter and branch. There's no call left at all; the visitor body is inlined into the loop.
 
@@ -98,21 +100,27 @@ The compiler checked the variant index once before entering the loop (`cmpb $1, 
 
 The table machinery is gone from the binary too. GCC 9 generates 32 symbols related to visit dispatch (`_S_vtable`, `__gen_vtable`, `__visit_invoke` and friends); GCC 12 generates zero.
 
-Compare that to the virtual dispatch loop, which is unchanged across all seven compiler versions:
+Compare that to the virtual dispatch loop as GCC 9 through GCC 11 compile it:
 
 ```nasm
-; Virtual dispatch -- same on GCC 9 through GCC 15
-.L36:
-    movq   8(%rsp), %rdi          ; load object pointer
+; Virtual dispatch -- GCC 9 through GCC 11 (GCC 12+ keeps the object pointer in %r12)
+.L34:
+    movq   8(%rsp), %rdi          ; reload object pointer from the stack
+    movq   %rbx, %rax             ; i
+    andl   $63, %eax              ; i % 64
+    leaq   0(%rbp,%rax,4), %rsi   ; addr = &heap[i % 64]
     movq   (%rdi), %rax           ; load vptr (dependent load 1)
     movl   %ebx, %edx             ; value argument
     call   *16(%rax)              ; vtable entry (dependent load 2) + indirect call
-    incq   %rbx
-    cmpq   $100000000, %rbx
-    jne    .L36
+    incq   %rbx                   ; ++i
+    cmpq   $100000000, %rbx       ; done 100M iterations?
+    jne    .L34                   ; loop
 ```
+[See it on Compiler Explorer →](https://godbolt.org/z/oK56MKco8) (GCC 11.4 and GCC 12.4 side by side)
 
-Virtual dispatch can't be optimized away the same way. The compiler can't hoist the vtable lookup out of the loop because the object pointer could, in principle, change between iterations (even though it doesn't in this benchmark). The indirect call through the vtable prevents inlining. The two dependent loads are the structural cost of the mechanism. They're the same on every GCC version because there's nothing for the compiler to improve.
+Virtual dispatch can't be optimized away the same way. The compiler can't hoist the vtable lookup out of the loop: the call is opaque, so as far as the compiler knows, the callee could change the object's dynamic type between iterations (even though it doesn't in this benchmark). The indirect call through the vtable prevents inlining. The two dependent loads are the structural cost of the mechanism, and they survive on every GCC version.
+
+GCC 12 does improve the loop. It keeps the object pointer in `%r12` instead of reloading it from the stack, and `perf stat` on the Xeon shows loads dropping from five to four per call. The time doesn't move: the loop issues the same 18 micro-ops per call either way, and at Skylake's four per cycle that takes five cycles whichever compiler built it.
 
 ## The Timeline: How Three Stdlibs Diverged
 
@@ -173,7 +181,7 @@ You might have noticed `-falign-functions=64 -falign-loops=64` in the benchmark 
 
 ---
 
-*All benchmarks and source code are in the [companion repository](https://github.com/Shubhankar-Gambhir/cpp-dispatch-benchmark). Measured on Intel Xeon Gold 6130, `-O2 -march=skylake-avx512 -fcf-protection -falign-functions=64 -falign-loops=64`, pinned to a single core with `taskset -c 0`. GCC versions: 9.5.0, 10.4.0, 11.4.0, 12.4.0, 13.4.0, 14.3.0 (all via conda-forge); 15.2 conda-forge binary, statically linked (Xeon host glibc 2.28 predates GCC 15's glibc 2.34 requirement). Best of 3 runs reported. Stdlib source: [libstdc++ 12.4 `<variant>`](https://gcc.gnu.org/git/?p=gcc.git;a=blob;f=libstdc%2B%2B-v3/include/std/variant;hb=releases/gcc-12.4.0).*
+*All benchmarks and source code are in the [companion repository](https://github.com/Shubhankar-Gambhir/cpp-dispatch-benchmark). Measured on Intel Xeon Gold 6130, `-O2 -march=skylake-avx512 -fcf-protection -falign-functions=64 -falign-loops=64`, pinned to a single core with `taskset -c 0`. GCC versions: 9.5.0, 10.4.0, 11.4.0, 12.4.0, 13.4.0, 14.3.0 (all via conda-forge); 15.2 conda-forge binary, statically linked (Xeon host glibc 2.28 predates GCC 15's glibc 2.34 requirement). Best of 3 runs reported. Stdlib source: [libstdc++ 12.4 `<variant>`](https://gcc.gnu.org/git/?p=gcc.git;a=blob;f=libstdc%2B%2B-v3/include/std/variant;hb=releases/gcc-12.4.0). Load and micro-op counts from `perf stat -r 5 -e mem_inst_retired.all_loads,uops_issued.any` (perf 4.18) on the GCC 11.4 and 13.4 virtual binaries.*
 
 ---
 

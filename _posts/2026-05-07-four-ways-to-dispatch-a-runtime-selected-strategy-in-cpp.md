@@ -64,7 +64,7 @@ Every C++ developer has written this. The call compiles to two instructions:
 movq  (%rdi), %rax           ; LOAD 1: vptr from object
 call  *16(%rax)              ; LOAD 2: vtable entry → indirect call
 ```
-[See it on Compiler Explorer →](https://godbolt.org/z/eYqqGvrK1)
+[See it on Compiler Explorer →](https://godbolt.org/z/xoGMrxd15)
 
 Two dependent memory loads before the call. The `this` pointer occupies `%rdi`, and the compiler cannot inline across the virtual boundary. Each GC also duplicates the full barrier logic. G1 and Serial both implement the raw store and post-barrier independently.
 
@@ -93,7 +93,7 @@ There's no class hierarchy here and no `this` pointer, just a raw function addre
 ```nasm
 call  *%r12                  ; indirect call through register
 ```
-[See it on Compiler Explorer →](https://godbolt.org/z/bEWhMc7ra)
+[See it on Compiler Explorer →](https://godbolt.org/z/YhWTzez66)
 
 One indirect call. The pointer lives in a callee-saved register, so there's no memory load at all, just the indirect branch. Arguments go directly in `%rdi` and `%rsi` without the `this` pointer overhead.
 
@@ -110,7 +110,7 @@ auto bs = create(argv[1]);
 std::visit([&](auto& b) { b.store(addr, value); }, bs);
 ```
 
-There's no base class and no vtable, and the compiler can see all the types, so you might expect it to beat a virtual call. Here's what libstdc++ (GCC 11) produces:
+There's no base class and no vtable, and the compiler can see all the types, so you might expect it to beat a virtual call. Here's what libstdc++ (Ubuntu's GCC 11.4) produces:
 
 ```nasm
 movq  %rbp, 16(%rsp)        ; STORE 1: spill to lambda capture
@@ -118,7 +118,7 @@ movq  %r13, 24(%rsp)        ; STORE 2: spill to lambda capture
 movzbl 7(%rsp), %eax        ; load variant index
 call  *(%r14,%rax,8)        ; indexed indirect call into _S_vtable
 ```
-[See it on Compiler Explorer →](https://godbolt.org/z/f1T14Pdbx)
+[See it on Compiler Explorer →](https://godbolt.org/z/cq794zaT1)
 
 libstdc++ generates its own function pointer table (`_S_vtable`), essentially a vtable. On top of that, there are two stack stores per call to build the lambda capture struct that the visited function reads back.
 
@@ -238,7 +238,7 @@ After the first call, the assembly is identical to the function pointer approach
 ```nasm
 call  *_store_func(%rip)     ; indirect call through global
 ```
-[See it on Compiler Explorer →](https://godbolt.org/z/Y7voz9Ynx)
+[See it on Compiler Explorer →](https://godbolt.org/z/YhWTzez66)
 
 Same dispatch cost as a function pointer, but the target function is composed from layered barriers.
 
@@ -294,7 +294,7 @@ One thing it leaves out is that every number in this post is monomorphic. Each r
 
 ---
 
-*All four implementations, benchmarks, and build instructions are in the [companion repository](https://github.com/Shubhankar-Gambhir/cpp-dispatch-benchmark). Measured on Intel Xeon Gold 6130, GCC 11, libstdc++, `-O2 -march=skylake-avx512`.*
+*All four implementations, benchmarks, and build instructions are in the [companion repository](https://github.com/Shubhankar-Gambhir/cpp-dispatch-benchmark). Measured on Intel Xeon Gold 6130, GCC 11, libstdc++, `-O2 -march=skylake-avx512`. The assembly listings come from Ubuntu 22.04's GCC 11.4, whose defaults add `-fPIE -fstack-protector-strong -fstack-clash-protection -fcf-protection`; the Compiler Explorer links spell those flags out.*
 
 *This series grew out of my [C++ Online 2026 talk](https://www.youtube.com/watch?v=4aMaSaFW5Qo) on how OpenJDK's barrier system uses these patterns in production.*
 

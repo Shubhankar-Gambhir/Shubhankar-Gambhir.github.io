@@ -96,7 +96,7 @@ After resolution, the `store()` function compiles down to:
 ; store() - steady state
 jmp   *_store_func(%rip)       ; tail-call through global function pointer
 ```
-[See it on Compiler Explorer →](https://godbolt.org/z/Y7voz9Ynx)
+[See it on Compiler Explorer →](https://godbolt.org/z/eTM75faac)
 
 A single jump. The pointer lives at a fixed RIP-relative address, so there's no object to dereference and no vptr to load first.
 
@@ -107,14 +107,14 @@ Compare that to virtual dispatch:
 movq  (%rdi), %rax             ; LOAD 1: vptr from object
 call  *16(%rax)                ; LOAD 2: vtable entry → indirect call
 ```
-[See it on Compiler Explorer →](https://godbolt.org/z/eYqqGvrK1)
+[See it on Compiler Explorer →](https://godbolt.org/z/xoGMrxd15)
 
 Two dependent loads. The second can't start until the first completes.
 
 The `store_init` resolver itself is straightforward:
 
 ```nasm
-; store_init() - runs once
+; store_init() - runs once (simplified)
 store_init:
     movq  g_gc_name(%rip), %rdi    ; load the config string
     call  resolve                   ; returns function address in %rax

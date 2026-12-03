@@ -116,7 +116,7 @@ ARM absorbs contention better. At two threads `AtomicCounter` drops from 196M to
 
 Here is the result I was most sure I had wrong. `AtomicCounter` (relaxed) and `AtomicSeqCstCounter` post identical numbers at every thread count, on *both* architectures. I expected x86 to tie and ARM to diverge. ARM did not diverge. So I went to the disassembly.
 
-On x86 the tie is no mystery. Both orders compile to one instruction ([Compiler Explorer](https://godbolt.org/z/43Y5vdKEh)):
+On x86 the tie is no mystery. Both orders compile to one instruction ([Compiler Explorer](https://godbolt.org/z/of1MTz4nG)):
 
 ```nasm
         lock xaddq  %rax, (counter)   # atomic read-modify-write, full barrier

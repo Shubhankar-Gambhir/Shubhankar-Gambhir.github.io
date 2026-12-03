@@ -22,7 +22,7 @@ The overhead turns out to live in `std::visit`, which pays on every call for fea
 
 ## Virtual Dispatch: The Known Quantity
 
-Virtual dispatch is the baseline everyone knows. Here's the hot loop from our benchmark ([bench_virtual.cpp](https://github.com/Shubhankar-Gambhir/cpp-dispatch-benchmark), GCC 11.4, `-O2 -march=skylake-avx512`):
+Virtual dispatch is the baseline everyone knows. Here's the hot loop from our benchmark ([bench_virtual.cpp](https://github.com/Shubhankar-Gambhir/cpp-dispatch-benchmark), Ubuntu's GCC 11.4, `-O2 -march=skylake-avx512`):
 
 ```nasm
 .L36:
@@ -37,7 +37,7 @@ Virtual dispatch is the baseline everyone knows. Here's the hot loop from our be
     cmpq  $100000000, %rbx
     jne   .L36
 ```
-[See it on Compiler Explorer ->](https://godbolt.org/z/eYqqGvrK1)
+[See it on Compiler Explorer ->](https://godbolt.org/z/xoGMrxd15)
 
 Two dependent memory loads, then a call. The second load (`call *16(%rax)`) cannot start until the first (`movq (%rdi), %rax`) completes, because the vtable address depends on the vptr. That's the cost: two serial cache accesses per call.
 
@@ -61,7 +61,7 @@ Now here's the hot loop for `std::visit` on the same benchmark ([bench_variant.c
     cmpq  $99999999, %rax
     jle   .L31
 ```
-[See it on Compiler Explorer ->](https://godbolt.org/z/f1T14Pdbx)
+[See it on Compiler Explorer ->](https://godbolt.org/z/cq794zaT1)
 
 Before the call itself:
 
@@ -142,10 +142,11 @@ std::__detail::__variant::__gen_vtable_impl<
   _Multi_array<...>, index_sequence<2>>::__visit_invoke(...)  // G1BS
 ```
 
-At runtime, `_M_access(index...)` is just an array subscript: `_M_arr[index]`. But each `__visit_invoke` receives the visitor and variant as arguments, which means the lambda capture must be materialized on the stack before the call. Here's what `__visit_invoke` generates for the most complex strategy (index 2, which reads the old value, stores the new one, and writes two side-effect flags):
+At runtime, `_M_access(index...)` is just an array subscript: `_M_arr[index]`. But each `__visit_invoke` receives the visitor and variant as arguments, which means the lambda capture must be materialized on the stack before the call. Here's [what `__visit_invoke` generates](https://godbolt.org/z/cq794zaT1) for the most complex strategy (index 2, which reads the old value, stores the new one, and writes two side-effect flags):
 
 ```nasm
 __visit_invoke<..., index_sequence<2>>:       ; G1BS visitor (read + store + side effects)
+    endbr64
     movq  8(%rdi), %rax          ; ← read loop counter ptr from lambda capture
     movq  (%rax), %rcx           ;   load its value
     ; ... 5 instructions computing heap[i % 64] (signed modulo via shift-and-mask) ...
@@ -158,7 +159,7 @@ __visit_invoke<..., index_sequence<2>>:       ; G1BS visitor (read + store + sid
     ret
 ```
 
-The two lines marked with arrows are the cost. They read captured references back from the struct that the caller just built on the stack. Compare that to the virtual dispatch version of the same G1 strategy:
+The two lines marked with arrows are the cost. They read captured references back from the struct that the caller just built on the stack. Compare that to the [virtual dispatch version](https://godbolt.org/z/xoGMrxd15) of the same G1 strategy:
 
 ```nasm
 G1BS::store(int*, int):                          ; virtual dispatch callee
@@ -230,7 +231,7 @@ template<typename _Tp>
 
 When all alternatives satisfy this trait, `__never_valueless()` returns `true`. In our benchmark, GCC 11 at `-O2` sees through the inline expansion of `valueless_by_exception()`, determines it always returns `false`, and eliminates the check entirely from the hot loop.
 
-But change one alternative to a non-trivially-copyable type (say, a struct containing `std::string`) and the check appears:
+But change one alternative to a non-trivially-copyable type (say, a struct containing `std::string`) and [the check appears](https://godbolt.org/z/13YdenTTW):
 
 ```nasm
 ; std::visit with variant<Light, Heavy> where Heavy contains std::string
