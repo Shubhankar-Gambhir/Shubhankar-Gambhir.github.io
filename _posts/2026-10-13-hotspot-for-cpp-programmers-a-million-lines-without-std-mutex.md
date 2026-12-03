@@ -116,6 +116,6 @@ The atomics need a warning, because the history sections in this series will lin
 
 Source: OpenJDK [`jdk-27-ga`](https://github.com/openjdk/jdk/tree/jdk-27-ga) (`815ff4dc327f`). The safepoint poll comes from the barrier capture whose program and flags are in the footer of [the next post]({% post_url 2026-10-28-hotspot-for-cpp-programmers-the-queue-inside-a-java-pointer-store %}).
 
-Hardware: Intel Xeon Gold 6130 @ 2.10 GHz, Linux 5.15.
+Hardware: Intel Xeon Gold 6130 @ 2.10 GHz, Linux 4.18.
 
 **Next:** [HotSpot for C++ Programmers: The Queue in a Pointer Store]({% post_url 2026-10-28-hotspot-for-cpp-programmers-the-queue-inside-a-java-pointer-store %})

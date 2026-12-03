@@ -140,7 +140,7 @@ public class SatbStore {
 
 Run with `-XX:+UseG1GC -Xms2g -Xmx2g -XX:+UnlockDiagnosticVMOptions -XX:-TieredCompilation -XX:-Inline -XX:CompileCommand=compileonly,SatbStore::store -XX:CompileCommand=print,SatbStore::store`, with `hsdis-amd64.so` copied into the JDK's `lib/` directory.
 
-Hardware: Intel Xeon Gold 6130 @ 2.10 GHz, Linux 5.15.
+Hardware: Intel Xeon Gold 6130 @ 2.10 GHz, Linux 4.18.
 
 **Previously:** [HotSpot for C++ Programmers: A Million Lines, No std::mutex]({% post_url 2026-10-13-hotspot-for-cpp-programmers-a-million-lines-without-std-mutex %})
 
