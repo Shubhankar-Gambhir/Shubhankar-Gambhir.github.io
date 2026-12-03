@@ -167,6 +167,8 @@ Skylake's micro-op cache (DSB) organizes decoded uops into 32-byte aligned windo
 ![work(), 38 bytes, placed at offsets 0, 24, 28, 32 and 60. Offsets 0 and 24 stay inside one 64-byte line and run at 2.39 ns; offsets 28, 32 and 60 cross into the next line and run at 2.87 ns. Window counts are 2, 2, 3, 2, 3.](/assets/img/alignment-cliff-placement-dark.svg){: .dark w="720" h="304" }
 _Thin lines are 32-byte DSB window boundaries; heavy lines are 64-byte cache line boundaries._
 
+{% include alignment-cliff-slider.html %}
+
 A 38-byte function starting at offset N covers bytes N through N + 37. Both fast placements touch two DSB windows, but so does offset 32, which is slow, while 28 and 60 touch three. Window count doesn't sort the rows into fast and slow. The cache line does: at every fast offset, `endbr64` through `retq` sits inside one 64-byte line, and at every slow offset the function spills into the next one.
 
 The threshold falls out of the arithmetic. The function reaches the next line when N + 37 >= 64, i.e., when N >= 27, and the fine sweep puts the cliff between 24 and 28. Every placement from 27 to 63 crosses exactly one line boundary, which is why the slow side stays flat all the way to offset 60.

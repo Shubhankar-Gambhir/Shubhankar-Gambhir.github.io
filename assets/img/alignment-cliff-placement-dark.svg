@@ -15,27 +15,27 @@
 <text x="628" y="60" text-anchor="middle" font-size="12" font-weight="600" fill="#efefef">lines</text>
 <text x="690" y="60" text-anchor="middle" font-size="12" font-weight="600" fill="#efefef">ns/call</text>
 <text x="16" y="93.0" font-size="12" fill="#efefef">offset 0</text>
-<rect x="96.0" y="81.0" width="125.9" height="16" rx="3" fill="#338ced"/>
+<rect x="96.0" y="81.0" width="125.9" height="16" rx="3" fill="#4a9af0"/>
 <text x="566" y="93.0" text-anchor="middle" font-size="12" fill="#efefef">2</text>
 <text x="628" y="93.0" text-anchor="middle" font-size="12" fill="#efefef">1</text>
 <text x="690" y="93.0" text-anchor="middle" font-size="12" fill="#efefef">2.39</text>
 <text x="16" y="131.0" font-size="12" fill="#efefef">offset 24</text>
-<rect x="175.5" y="119.0" width="125.9" height="16" rx="3" fill="#338ced"/>
+<rect x="175.5" y="119.0" width="125.9" height="16" rx="3" fill="#4a9af0"/>
 <text x="566" y="131.0" text-anchor="middle" font-size="12" fill="#efefef">2</text>
 <text x="628" y="131.0" text-anchor="middle" font-size="12" fill="#efefef">1</text>
 <text x="690" y="131.0" text-anchor="middle" font-size="12" fill="#efefef">2.39</text>
 <text x="16" y="169.0" font-size="12" fill="#efefef">offset 28</text>
-<rect x="188.8" y="157.0" width="125.9" height="16" rx="3" fill="#e76624"/>
+<rect x="188.8" y="157.0" width="125.9" height="16" rx="3" fill="#f0803f"/>
 <text x="566" y="169.0" text-anchor="middle" font-size="12" fill="#efefef">3</text>
 <text x="628" y="169.0" text-anchor="middle" font-size="12" fill="#efefef">2</text>
 <text x="690" y="169.0" text-anchor="middle" font-size="12" fill="#efefef">2.87</text>
 <text x="16" y="207.0" font-size="12" fill="#efefef">offset 32</text>
-<rect x="202.0" y="195.0" width="125.9" height="16" rx="3" fill="#e76624"/>
+<rect x="202.0" y="195.0" width="125.9" height="16" rx="3" fill="#f0803f"/>
 <text x="566" y="207.0" text-anchor="middle" font-size="12" fill="#efefef">2</text>
 <text x="628" y="207.0" text-anchor="middle" font-size="12" fill="#efefef">2</text>
 <text x="690" y="207.0" text-anchor="middle" font-size="12" fill="#efefef">2.87</text>
 <text x="16" y="245.0" font-size="12" fill="#efefef">offset 60</text>
-<rect x="294.8" y="233.0" width="125.9" height="16" rx="3" fill="#e76624"/>
+<rect x="294.8" y="233.0" width="125.9" height="16" rx="3" fill="#f0803f"/>
 <text x="566" y="245.0" text-anchor="middle" font-size="12" fill="#efefef">3</text>
 <text x="628" y="245.0" text-anchor="middle" font-size="12" fill="#efefef">2</text>
 <text x="690" y="245.0" text-anchor="middle" font-size="12" fill="#efefef">2.87</text>

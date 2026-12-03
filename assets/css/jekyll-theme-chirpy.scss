@@ -31,3 +31,48 @@
 }
 .series-nav summary { cursor: pointer; }
 .series-nav ol { margin: 0.5rem 0 0.1rem; padding-left: 1.4rem; }
+
+/* Alignment Cliff offset slider (_includes/alignment-cliff-slider.html).
+   Series colours match tools/alignment_cliff_figures.py; text uses Chirpy's variables. */
+.cliff-widget { --cliff-fast: #257de0; --cliff-slow: #c4540f; }
+:root[data-mode='dark'] .cliff-widget { --cliff-fast: #4a9af0; --cliff-slow: #f0803f; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-mode]) .cliff-widget { --cliff-fast: #4a9af0; --cliff-slow: #f0803f; }
+}
+.cliff-widget.cliff-ready {
+  container-type: inline-size;
+  margin: 1.25rem 0 1.5rem;
+  padding: 0.9rem 1rem 0.6rem;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 0.5rem;
+}
+.cliff-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem; }
+.cliff-controls label { font-weight: 600; }
+.cliff-controls input { flex: 1 1 12rem; accent-color: var(--link-color); }
+.cliff-controls output { font-variant-numeric: tabular-nums; min-width: 4.5rem; }
+.cliff-strip { display: block; width: 100%; height: auto; margin: 0.4rem 0 0; }
+.cliff-strip text { font-size: 12px; fill: var(--text-muted-color); }
+.cliff-strip .cliff-strong { font-weight: 600; fill: var(--text-color); }
+.cliff-strip .cliff-thin { stroke: var(--text-muted-color); stroke-opacity: 0.45; }
+.cliff-strip .cliff-heavy { stroke: var(--text-color); stroke-width: 2; }
+@container (max-width: 520px) {
+  .cliff-strip text { font-size: 18px; }
+  .cliff-strip .cliff-strong { font-size: 20px; }
+}
+.cliff-bar { transition: transform 0.15s ease-out; }
+.cliff-bar.cliff-fast rect { fill: var(--cliff-fast); }
+.cliff-bar.cliff-slow rect { fill: var(--cliff-slow); }
+@media (prefers-reduced-motion: reduce) { .cliff-bar { transition: none; } }
+.cliff-readout { margin: 0.2rem 0 0.6rem; font-variant-numeric: tabular-nums; }
+.cliff-widget strong.cliff-fast, .cliff-widget td.cliff-fast { color: var(--cliff-fast); }
+.cliff-widget strong.cliff-slow, .cliff-widget td.cliff-slow { color: var(--cliff-slow); }
+.cliff-table { margin-bottom: 0.4rem; }
+.cliff-table table { font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+.cliff-table th, .cliff-table td { padding: 0.2rem 0.3rem !important; text-align: center; white-space: nowrap; }
+.cliff-table th[scope='row'] { text-align: left; position: sticky; left: 0; background: var(--main-bg); }
+.cliff-table td.cliff-current { background: rgba(128, 128, 128, 0.18); font-weight: 700; }
+.cliff-table button {
+  border: 0; background: none; padding: 0; color: inherit; font: inherit; cursor: pointer;
+  text-decoration: underline dotted; text-underline-offset: 3px;
+}
+.cliff-legend { font-size: 0.82rem; color: var(--text-muted-color); margin: 0; }

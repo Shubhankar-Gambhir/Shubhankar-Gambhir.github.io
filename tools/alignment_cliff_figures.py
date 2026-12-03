@@ -5,11 +5,15 @@ Writes light and dark variants of:
   assets/img/alignment-cliff-sweep-{light,dark}.svg      ns/call vs entry offset (GCC fine pass)
   assets/img/alignment-cliff-placement-{light,dark}.svg  where work() lands
 
+and _data/alignment_cliff.json, which feeds the interactive offset slider.
+
 Data is copied from the post's own tables; rerun after changing them.
 """
+import json
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / "assets" / "img"
+DATA = OUT.parent.parent / "_data"
 
 # 4-byte fine pass, GCC 15.2.0
 GCC_FINE = {0: 2.3948, 4: 2.3924, 8: 2.3926, 12: 2.3920, 16: 2.3920, 20: 2.3919,
@@ -19,12 +23,21 @@ GCC_FINE = {0: 2.3948, 4: 2.3924, 8: 2.3926, 12: 2.3920, 16: 2.3920, 20: 2.3919,
 FUNC_BYTES = 38
 PLACEMENTS = [0, 24, 28, 32, 60]
 
-# Chirpy 7 surfaces; series colors are dataviz reference slots 1-2.
+# work() as GCC 15.2.0 emits it (the post's listing): (offset, length, instruction)
+INSTRUCTIONS = [(0, 4, "endbr64"), (4, 5, "mov $0x9e3779b1,%eax"),
+                (9, 4, "imul %rax,%rdi"), (13, 3, "mov %rdi,%rax"),
+                (16, 4, "shr $0xd,%rax"), (20, 3, "xor %rax,%rdi"),
+                (23, 10, "movabs $0x100000001b3,%rax"), (33, 4, "imul %rdi,%rax"),
+                (37, 1, "retq")]
+assert sum(n for _, n, _ in INSTRUCTIONS) == FUNC_BYTES
+
+# Chirpy 7 surfaces. Series colors match the slider's --cliff-fast/--cliff-slow
+# (assets/css/jekyll-theme-chirpy.scss), tuned so they also read as table text.
 THEMES = {
     "light": dict(surface="#ffffff", text="#191919", text2="#666666",
-                  grid="#e4e4e4", rule="#191919", s1="#257de0", s2="#f47230"),
+                  grid="#e4e4e4", rule="#191919", s1="#257de0", s2="#c4540f"),
     "dark": dict(surface="#1b1b1e", text="#efefef", text2="#9c9c9c",
-                 grid="#38383c", rule="#efefef", s1="#338ced", s2="#e76624"),
+                 grid="#38383c", rule="#efefef", s1="#4a9af0", s2="#f0803f"),
 }
 FONT = "font-family=\"-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif\""
 
@@ -132,10 +145,18 @@ def placement(t):
     return "\n".join(s)
 
 
+def widget_data():
+    """Data for the interactive slider (_includes/alignment-cliff-slider.html)."""
+    return {"compiler": "GCC 15.2.0", "func_bytes": FUNC_BYTES, "window": 32, "line": 64,
+            "instructions": [list(i) for i in INSTRUCTIONS],
+            "sweep": [[k, v] for k, v in GCC_FINE.items()]}
+
+
 def main():
     for mode, t in THEMES.items():
         (OUT / f"alignment-cliff-sweep-{mode}.svg").write_text(sweep(t) + "\n")
         (OUT / f"alignment-cliff-placement-{mode}.svg").write_text(placement(t) + "\n")
+    (DATA / "alignment_cliff.json").write_text(json.dumps(widget_data(), indent=1) + "\n")
 
 
 if __name__ == "__main__":

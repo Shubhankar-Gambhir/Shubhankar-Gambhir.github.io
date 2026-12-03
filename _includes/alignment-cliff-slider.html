@@ -1,0 +1,9 @@
+{%- comment -%}
+  Interactive offset slider for the Alignment Cliff post. Place it directly after the
+  static placement figure. The div is empty until assets/js/alignment-cliff-slider.js
+  builds the widget and hides the figure named in data-replaces, so feed readers, the
+  newsletter and no-JS browsers keep the static SVG. Data: _data/alignment_cliff.json,
+  written by tools/alignment_cliff_figures.py.
+{%- endcomment -%}
+<div class="cliff-widget" data-replaces="alignment-cliff-placement" data-cliff="{{ site.data.alignment_cliff | jsonify | escape }}"></div>
+<script src="{{ '/assets/js/alignment-cliff-slider.js' | relative_url }}" defer></script>
