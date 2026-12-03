@@ -5,25 +5,7 @@ order: 3
 title: Speaking
 ---
 
-I work inside HotSpot, the C++ virtual machine at the heart of OpenJDK, and I translate it in both directions: what its C++ teaches C++ developers, and what its internals mean for Java developers.
-
-## For C++ Developers: Lessons from OpenJDK
-
-A real problem from HotSpot's million-plus lines of C++, the language and hardware detail behind it, and a pattern you can reuse. No JVM knowledge required.
-
-- Compile-time polymorphism without virtual dispatch
-- Dispatch performance, measured down to the assembly
-- Lock ranking and deadlock prevention
-- Memory tracking and logging infrastructure
-
-## For Java Developers: The JVM from the Inside
-
-How HotSpot actually runs your code, shown from its source, backed by measurements, and tied back to your application.
-
-- The life of a Java method, from interpreter to JIT
-- The GC barriers hiding in your compiled code
-- What happens when a `synchronized` block contends
-- Why a container gets OOM-killed while the heap looks fine
+I work inside HotSpot, the C++ virtual machine at the heart of OpenJDK, and I translate it in both directions. For C++ developers, I take a real problem from its million-plus lines of C++ and turn it into a pattern you can reuse, no JVM knowledge required. For Java developers, I open up the source to show how the JVM actually runs your code, and what that means for your application.
 
 ## Past Talks
 
