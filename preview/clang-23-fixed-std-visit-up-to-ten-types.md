@@ -2,7 +2,8 @@
 title: "Clang 23 Fixed std::visit, Up to Ten Types"
 date: 2026-11-22
 categories: [C++, Performance]
-tags: [std-variant, std-visit, llvm, clang, libcxx, libstdcxx, jump-table-to-switch, gcc, dispatch]
+# Restore on real publish (tag pages only exist for posts, so htmlproofer fails on a page):
+# tags: [std-variant, std-visit, llvm, clang, libcxx, libstdcxx, jump-table-to-switch, gcc, dispatch]
 description: >-
   LLVM 23's JumpTableToSwitch pass inlines std::visit through libc++'s dispatch table,
   for up to ten alternatives. libstdc++'s header switch stops at eleven. Past that, everyone
