@@ -29,12 +29,9 @@ I was happy to see someone from the LLVM community reach out and point out that 
 
 ## Reading the Pass Before Running It
 
-Before building anything, I read the pass. [`JumpTableToSwitch.cpp`](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.6/llvm/lib/Transforms/Scalar/JumpTableToSwitch.cpp#L29-L42) has two hidden options, and their defaults decide everything that follows:
+Before building anything, I read the pass. [`JumpTableToSwitch.cpp`](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.6/llvm/lib/Transforms/Scalar/JumpTableToSwitch.cpp#L29-L42) has two limits, and they decide everything that follows: tables with more than 10 entries are left alone, and so is any table where one of the functions is longer than 50 IR instructions.
 
-- `jump-table-to-switch-size-threshold = 10`: tables with more than 10 entries are left alone.
-- `jump-table-to-switch-function-size-threshold = 50`: so is any table where one of the functions is longer than 50 IR instructions.
-
-libstdc++ has its own number. Since GCC 12, `std::visit` on a single variant [uses a `switch`](https://gcc.gnu.org/git/?p=gcc.git;a=blob;f=libstdc%2B%2B-v3/include/std/variant;hb=releases/gcc-15.2.0#l1844) instead of its function-pointer table when the variant has at most `__max = 11` alternatives (the source comment reads "These go to eleven."). [Part 4]({% post_url 2026-05-25-your-stdlib-implementation-matters-more-than-the-dispatch-pattern %}) measured what that switch did for a three-alternative variant.
+libstdc++ has its own number. Since GCC 12, `std::visit` on a single variant uses a `switch` instead of its function-pointer table when the variant has at most 11 alternatives ([see the comment](https://gcc.gnu.org/git/?p=gcc.git;a=blob;f=libstdc%2B%2B-v3/include/std/variant;hb=releases/gcc-15.2.0#l1844)). [Part 4]({% post_url 2026-05-25-your-stdlib-implementation-matters-more-than-the-dispatch-pattern %}) measured what that switch did for a three-alternative variant.
 
 So the prediction was two cliffs, one alternative apart. A quick Compiler Explorer sweep agreed. Here's Clang 23 with libc++ at ten alternatives, on a cut-down version of the benchmark's barrier (no volatile `sink` store):
 
@@ -86,7 +83,7 @@ That's the same shape of code Clang 22 emits at every N. The called dispatcher t
 
 ## Ten, Then Eleven, on the Xeon
 
-The benchmark is the series' barrier example widened to N alternatives: `BarrierSet<I>::store` writes `value * (2I + 3) + I` and a volatile `sink`, so no two bodies are identical and identical-code folding can't shrink the table. Shape S visits one variant 100M times, the shape every earlier part used, holding the last alternative (index N-1). Each binary's disassembly was classified by a script: `i` means the visitor ended up inlined behind a local switch, `t` means a call through a function-pointer table.
+The benchmark is the series' barrier example widened to N alternatives: each alternative's `store` does a different multiply-add and writes a volatile `sink`, so no two bodies are identical and identical-code folding can't shrink the table. Shape S visits one variant 100M times, the shape every earlier part used, holding the last alternative (index N-1). Each binary's disassembly was classified by a script: `i` means the visitor ended up inlined behind a local switch, `t` means a call through a function-pointer table.
 
 | N | GCC 15.2 | Clang 22 libc++ | Clang 23 libc++ | Clang 23 libc++, pass off | Clang 23 libc++, threshold 16 | Clang 23 libstdc++ |
 |---|---|---|---|---|---|---|
@@ -105,9 +102,9 @@ Clang 23 with libc++ runs at 1.3 to 1.7 ns through ten alternatives and jumps to
 
 The starred GCC cells stopped me. GCC 15.2 with its own libstdc++ should behave like Clang 23 with the same headers, and at N = 3 it does. At N = 6 through 11 it takes 14 ns, four times slower than its own pointer-table path at N = 12.
 
-In a 50M-iteration `perf stat` run, both binaries retired about 812 million instructions, with negligible branch misses, machine clears and store-forwarding stalls in both. GCC needed 7.7 times the cycles. The front-end counters gave it away: `idq.ms_uops`, the uops delivered by the microcode sequencer, was 2.65 billion for GCC and 0.70 million for Clang. About 52 microcoded uops per iteration is one 64-bit signed divide: [Agner Fog's instruction tables](https://www.agner.org/optimize/instruction_tables.pdf) list `idiv r64` on Skylake at 57 uops.
+In a 50M-iteration `perf stat` run, both binaries retired about 812 million instructions, with negligible branch misses, machine clears and store-forwarding stalls in both. GCC needed 7.7 times the cycles. The front-end counters gave it away: the microcode sequencer delivered 2.65 billion uops for GCC and 0.70 million for Clang. About 52 microcoded uops per iteration is one 64-bit signed divide: [Agner Fog's instruction tables](https://www.agner.org/optimize/instruction_tables.pdf) list `idiv r64` on Skylake at 57 uops.
 
-GCC keeps the switch at the top of the timed loop, unrolls each case's body twice, and jumps back to the switch every second iteration. In those case bodies, `i % 64` is compiled as `mov $0x40,%esi` once and `cqto; idiv %rsi` on every iteration, while the warmup loop in the same function uses `and $0x3f`. The same source on Compiler Explorer emits the `idiv` with GCC 13.4, 14.3 and 15.2, and not with GCC 11.4, 12.4 or trunk at the time of writing ([GCC 12.4, 13.4, 15.2 and trunk at N = 6](https://godbolt.org/z/co887M575)). It's a codegen problem in the loop body, not in the dispatch, and it only touches GCC's shape S column. Trunk is clean only by luck: in a [20-line reduction](https://godbolt.org/z/raWzGWjP9), GCC 12.4 compiles `% 64` on the counter to an `and`, and trunk still emits a signed remainder.
+GCC keeps the switch at the top of the timed loop, unrolls each case's body twice, and jumps back to the switch every second iteration. In those case bodies, `i % 64` becomes a 64-bit `idiv` on every iteration, while the warmup loop in the same function uses a single `and`. The same source on Compiler Explorer emits the `idiv` with GCC 13.4, 14.3 and 15.2, and not with GCC 11.4, 12.4 or trunk at the time of writing ([GCC 12.4, 13.4, 15.2 and trunk at N = 6](https://godbolt.org/z/co887M575)). It's a codegen problem in the loop body, not in the dispatch, and it only touches GCC's shape S column. Trunk is clean only by luck: in a [20-line reduction](https://godbolt.org/z/raWzGWjP9), GCC 12.4 compiles `% 64` on the counter to an `and`, and trunk still emits a signed remainder.
 
 ## When Every Call Picks a Different Type
 
@@ -128,7 +125,7 @@ Mispredicted branches dominate here: every mechanism lands between 13.9 and 19.1
 
 ## Fifty Instructions
 
-The size threshold is the other limit, and it doesn't care about N. I wrote a three-alternative variant whose third alternative is a G1-style barrier: an SATB pre-barrier, then a card-marking post-barrier with a region-crossing check, each with a slow path. libc++'s dispatcher for that alternative is 54 IR instructions, which I confirmed by moving the limit: with `-mllvm -jump-table-to-switch-function-size-threshold=53` the table stays, at 54 it becomes a switch. At the default of 50 the pass skips the whole table, and the assembly is identical with it on or off: `callq *(%rdx,%rcx,8)` through `__fmatrix` at N = 3 ([Clang 23.1 on Compiler Explorer](https://godbolt.org/z/TGvT6adds)). GCC 15.2 and Clang 23 with libstdc++ inline all three bodies behind the header switch ([GCC 15.2 on Compiler Explorer](https://godbolt.org/z/T4K958E8o)), because the header has no size limit. The barriers in the sweep are deliberately tiny, so this limit never shows up in the sweep.
+The size threshold is the other limit, and it doesn't care about N. I wrote a three-alternative variant whose third alternative is a G1-style barrier: an SATB pre-barrier, then a card-marking post-barrier with a region-crossing check, each with a slow path. libc++'s dispatcher for that alternative is 54 IR instructions, which I confirmed by moving the limit: at 53 the table stays, at 54 it becomes a switch. At the default of 50 the pass skips the whole table, and the assembly is identical with it on or off: an indirect call through libc++'s table at N = 3 ([Clang 23.1 on Compiler Explorer](https://godbolt.org/z/TGvT6adds)). GCC 15.2 and Clang 23 with libstdc++ inline all three bodies behind the header switch ([GCC 15.2 on Compiler Explorer](https://godbolt.org/z/T4K958E8o)), because the header has no size limit. The barriers in the sweep are deliberately tiny, so this limit never shows up in the sweep.
 
 ## Where GCC Stands
 
