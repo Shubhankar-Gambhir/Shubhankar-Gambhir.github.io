@@ -1,10 +1,13 @@
 ---
 title: Start Here
+layout: archives
 icon: fas fa-compass
 order: 0
 ---
 
 I write about C++, performance, and the engineering decisions inside OpenJDK. If you're new here, pick a question that interests you.
+
+[Browse all posts ↓](#all-posts)
 
 **If you only read one post**, try [The 0.48 ns Ghost]({% post_url 2026-06-10-the-048-ns-ghost-how-code-alignment-broke-our-dispatch-benchmarks %}). I thought a compiler upgrade had made virtual dispatch faster. Then I checked where the linker had put the function.
 

@@ -1,0 +1,28 @@
+---
+layout: page
+---
+
+{{ content }}
+
+<h2 id="all-posts">All posts</h2>
+
+{% include lang.html %}
+{% assign month_format = site.data.locales[lang].df.archives.strftime | default: '/ %m' %}
+{% assign month_js = site.data.locales[lang].df.archives.dayjs | default: '/ MM' %}
+{% assign years = site.posts | group_by_exp: 'post', "post.date | date: '%Y'" %}
+
+<div id="archives" class="pl-xl-3">
+  {% for year in years %}
+    <time class="year lead d-block">{{ year.name }}</time>
+    <ul class="list-unstyled">
+      {% for post in year.items %}
+        {% assign ts = post.date | date: '%s' %}
+        <li>
+          <span class="date day" data-ts="{{ ts }}" data-df="DD">{{ post.date | date: '%d' }}</span>
+          <span class="date month small text-muted ms-1" data-ts="{{ ts }}" data-df="{{ month_js }}">{{ post.date | date: month_format }}</span>
+          <a href="{{ post.url | relative_url }}">{{ post.title | escape }}</a>
+        </li>
+      {% endfor %}
+    </ul>
+  {% endfor %}
+</div>
