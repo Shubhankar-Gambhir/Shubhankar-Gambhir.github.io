@@ -213,21 +213,23 @@ Glibc's allocator keeps [per-thread arenas](https://sourceware.org/glibc/wiki/Ma
 
 The single-lock linked queue makes the point cleanest. Pooling it costs 12 percent at 1P x 1C but 93 percent at 1P x 15C, where fifteen consumers all return nodes through the one free-list lock. A penalty that stays small when threads work alone and explodes precisely under fan-out, when a crowd converges on `_f`, is the signature of lock contention, not allocation cost.
 
-If the diagnosis is right, then splitting the free list should recover the loss, the same way splitting the queue's lock did. So I sharded it: sixteen free lists, each with its own lock, each `alignas(64)` so two shards never share a cache line (no [false sharing]({% post_url 2026-06-24-what-does-a-lock-actually-cost-concurrent-counter-benchmarks %})), and a thread hashes its id to pick one. On ARM that confirms the diagnosis:
+Would splitting the free list recover the loss? I gave each of sixteen free lists its own lock and used `alignas(64)` to avoid [false sharing]({% post_url 2026-06-24-what-does-a-lock-actually-cost-concurrent-counter-benchmarks %}). Each thread hashes its id to pick a shard.
 
-| Mix (ARM) | TwoLockPooled (1 free list) | TwoLockSharded (16 free lists) |
+*Update (November 2026): I thought the ARM results confirmed the diagnosis until I counted how often the producer actually reused a node. Consumers return nodes to their own shards, and the producer checks only its own. In these mixes 99 to 100 percent of producer allocations fell back to `new`. A rerun with a fixed pool is planned.*
+
+| Mix (ARM) | TwoLockPooled (1 free list) | TwoLockSharded (mostly `new`) |
 |-----------|----------------------------:|-------------------------------:|
 | 1P x 1C   | 577 ns | 370 ns |
 | 1P x 8C   | 836 ns | 673 ns |
 | 1P x 15C  | 783 ns | 660 ns |
 
-*Update (November 2026): this table does not show what I first thought. The sharded pool pops only from the calling thread's own shard while consumers free into theirs, so in these single-producer mixes 99 to 100 percent of producer allocations fell back to `new`: the 16-list column is mostly the allocator plus a lock. A rerun with a fixed pool is planned.* But note the destination: even the sharded pool at 370 ns still loses to the plain `new`/`delete` two-lock queue at 282 ns.
+At 1P x 1C, 370 ns looks good next to 577 ns, but plain `new`/`delete` took 282 ns. The sharded producer usually paid for both the lock and the allocation.
 
-On the Xeon the pooling picture is muddier. The penalty is still there in the fan-out and low-contention mixes (873 ns to 1062 ns at 1P x 15C, a 22 percent tax), but sharding on x86 ranges from neutral to actively harmful, since spreading sixteen aligned shards across two sockets invites exactly the cross-socket traffic the padding was meant to prevent.
+On the Xeon the single pool still costs 22 percent at 1P x 15C (873 ns to 1062 ns). Sharding ranged from neutral to slower. On neither machine does this comparison isolate the effect of splitting the lock.
 
 ## One Suspect Left
 
-There is one suspect left standing. If a shared, locked free list loses to `malloc`, and a sharded, locked one still loses, the question is whether the lock is the only problem or whether pooling itself is a dead end for this workload. The way to find out is to take the lock away entirely: a lock-free free list built on a compare-and-swap loop, and then a bounded ring buffer that never allocates in steady state. That starts in the [next post]({% post_url 2026-07-16-lock-free-is-not-free-aba-tagged-pointers-and-a-bounded-ring %}).
+What if the producer could reuse any node a consumer returned, without taking the free-list mutex? That led me to a lock-free free list built on a compare-and-swap loop, and then a bounded ring buffer that never allocates in steady state. That starts in the [next post]({% post_url 2026-07-16-lock-free-is-not-free-aba-tagged-pointers-and-a-bounded-ring %}).
 
 ---
 

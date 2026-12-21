@@ -39,6 +39,8 @@ static long (*volatile pwork)(long) = work;
 for (long i = 0; i < ITERS; ++i) acc += pwork(i);
 ```
 
+*Reproduction note (December 2026): the second multiply overflows signed `long` even at `x = 1`, and `acc` can overflow too. The original sweep didn't specify wraparound. Add `-fwrapv` when compiling both files. With GCC 15.2.0 the instruction bytes of `work()` and the harness were identical with and without the flag. That's a code generation check only; the timings here are from the original sweep.*
+
 The volatile pointer is load-bearing. A direct call gives the decoder a statically known target; the processor prefetches it regardless of alignment, and the cliff disappears. The volatile pointer forces a real indirect call on every iteration, matching the dispatch benchmarks from [Parts 1-5]({% post_url 2026-05-07-four-ways-to-dispatch-a-runtime-selected-strategy-in-cpp %}) where callee alignment was what mattered.
 
 ### Placing the Function at a Controlled Offset

@@ -12,15 +12,17 @@ image:
   hero: false
 ---
 
-Take the mutex out of a node pool and the same code loses seven of nine thread mixes to the mutex version on a two-socket Xeon, then beats it in all nine on a 16-core ARM machine. The pool belongs to the two-lock queue from [A Deep Dive into Producer-Consumer Queues in C++]({% post_url 2026-07-07-a-deep-dive-into-producer-consumer-queues %}), where it recycles nodes instead of calling `new` for every item. Behind one mutex it lost to plain `new`/`delete`; split across sixteen mutexes, it still lost.
+Take the mutex out of a node pool and the same code loses seven of nine thread mixes to the mutex version on a two-socket Xeon, then beats it in all nine on a 16-core ARM machine. The pool belongs to the two-lock queue from [A Deep Dive into Producer-Consumer Queues in C++]({% post_url 2026-07-07-a-deep-dive-into-producer-consumer-queues %}), where it recycles nodes instead of calling `new` for every item. The version with sixteen mutexes turned out to call `new` almost every time in the single-producer runs.
 
 Telling whether the lock or the pool was to blame took a free list with no lock at all: a Treiber stack, made correct after a [detour through the ABA problem]({% post_url 2026-07-16-lock-free-is-not-free-aba-tagged-pointers-and-a-bounded-ring %}) by packing a version counter into the top sixteen bits of each pointer. Nothing else about the queue changed.
 
 ## Removing the Mutex Made It Slower, On One Machine
 
-With a correct lock-free pool in hand, the original question finally gets an answer. All figures are nanoseconds per item on the Xeon, median of five runs after a warmup.
+Compare the **Mutex pool** and **Lock-free pool** columns. These are nanoseconds per item on the Xeon, median of five runs after a warmup.
 
-| Mix | `new`/`delete` | Mutex pool | Sharded pool | Lock-free pool |
+*Update (November 2026): the sharded pool in both tables mostly isn't pooling. Producers check only their own shard, while consumers return nodes to theirs. In an instrumented rerun, 99 to 100 percent of single-producer allocations fell back to `new`, and about 75 percent did at 8P x 8C. A rerun with a fixed pool is planned.*
+
+| Mix | `new`/`delete` | Mutex pool | Sharded (mostly `new`) | Lock-free pool |
 |-----------|------:|------:|------:|------:|
 | 1P x 1C   | 993  | 738  | 862  | 1158 |
 | 2P x 2C   | 743  | 964  | 931  | 1002 |
@@ -32,15 +34,15 @@ With a correct lock-free pool in hand, the original question finally gets an ans
 | 8P x 1C   | 1009 | 1027 | 1333 | 1370 |
 | 15P x 1C  | 994  | 1093 | 1350 | 1360 |
 
-Read the last two columns against each other and the shape is clean. The lock-free pool beats the mutex pool under fan-out by 30 to 36 percent, and loses to it everywhere else, by 4 to 57 percent when balanced and by 24 to 33 percent under fan-in.
+Under fan-out, the lock-free pool takes 30 to 36 percent less time per item than the single-mutex pool (864 vs 1240 ns and 819 vs 1271 ns). It takes 4 to 57 percent longer when balanced and 24 to 33 percent longer under fan-in.
 
-Fan-out is exactly the case where one producer owns the pop side, so its compare-exchange never contends and it pays a single uncontended atomic instead of a mutex acquire and release. That is lock-free working as advertised. Everything else is the other half of the bargain. When fifteen threads hammer one word, a compare-exchange loop has no way to stand down: each failed attempt reloads the cache line, computes a new candidate, and fires again, and every one of those retries is coherence traffic that slows down the thread that is actually going to win. A contended mutex does the opposite. It parks the loser in the kernel and stops it generating traffic at all.
+With one producer, only one thread pops from the free list. Consumers can still change the head by pushing nodes back, so even that producer's compare-exchange can fail. Everything else is the other half of the bargain. When fifteen threads hammer one word, a compare-exchange loop has no way to stand down: each failed attempt reloads the cache line, computes a new candidate, and fires again, and every one of those retries is coherence traffic that slows down the thread that is actually going to win. A contended mutex does the opposite. It parks the loser in the kernel and stops it generating traffic at all.
 
 *Update, November 2026: after Fedor Pikus's CppCon talk I'd put this differently. His spinlock with backoff never sleeps and still beats a CAS loop under contention, so sleeping is just one way of standing down. More in the [CppCon trip report]({% post_url 2026-09-29-a-week-in-aurora-cppcon-2026 %}).*
 
 Then I ran the same code on the ARM box, and the column flipped:
 
-| Mix (ARM) | `new`/`delete` | Mutex pool | Sharded pool | Lock-free pool |
+| Mix (ARM) | `new`/`delete` | Mutex pool | Sharded (mostly `new`) | Lock-free pool |
 |-----------|------:|------:|------:|------:|
 | 1P x 1C   | 340 | 648  | 362 | 464 |
 | 2P x 2C   | 459 | 706  | 497 | 541 |
@@ -54,9 +56,7 @@ Then I ran the same code on the ARM box, and the column flipped:
 
 On the Xeon the lock-free pool beat the single-mutex pool in two mixes out of nine. On ARM it beats it in all nine, by 3 to 28 percent. Nothing about the code changed. The same compare-exchange loop that was a liability on a two-socket Skylake is an asset on a single-NUMA-node Neoverse-N1, and this is the same divergence [Part 1]({% post_url 2026-07-07-a-deep-dive-into-producer-consumer-queues %}) kept running into: the Xeon interleaves its two NUMA nodes by core id, so every contended line in a multi-thread run crosses the socket interconnect to move. Retry loops pay that toll once per failed attempt. On a machine where the line never leaves the node, retrying is cheap enough that never entering the kernel wins.
 
-Beating one mutex is a low bar, though, and I already had sixteen. Put the lock-free pool against the sharded pool from Part 1 and it loses seven of nine mixes on ARM, winning only 16P x 16C and 1P x 8C. Sixteen aligned mutexes spread the traffic well enough that going lock-free on top of that buys nothing on this machine. (The 16P x 16C row on ARM is 32 threads on 16 cores, so every variant there is paying scheduler overhead, not just cache traffic.)
-
-*Update (November 2026): the sharded pool in these tables mostly isn't pooling. It pops only from the calling thread's own shard while consumers free into theirs, so producers fall back to `new` for nearly every node (99 to 100 percent in single-producer mixes, about 75 percent at 8P x 8C, in an instrumented rerun). Read its column as the allocator plus a lock, which makes the lock-free pool's losses to it a point for the allocator rather than for sixteen mutexes. A rerun with a fixed pool is planned.*
+Against the sharded version, the lock-free pool loses seven of nine mixes on ARM, winning only 16P x 16C and 1P x 8C. I originally credited the sixteen mutexes. Look at 1P x 1C, though: 362 ns for the sharded version, 340 ns for plain `new`/`delete`, 464 ns for the lock-free pool. With almost every allocation falling back to `new`, the sharded result mostly measures the allocator plus a lock. (At 16P x 16C on ARM, 32 threads share 16 cores.)
 
 The comparison that matters more is the first column against the other three, and there the two machines mostly agree. Three pool designs (one mutex, sixteen sharded mutexes, and no mutex at all), and plain `new`/`delete` beats every one of them in all nine mixes on ARM, and in five of nine on the Xeon. Part 1's diagnosis was that glibc's [per-thread arenas](https://sourceware.org/glibc/wiki/MallocInternals) already do the sharding a hand-rolled pool is trying to reinvent. Removing the lock does not change that, because the lock was never the whole problem: the pool is a single shared structure that every thread on both ends of the queue must touch, and the allocator is not.
 

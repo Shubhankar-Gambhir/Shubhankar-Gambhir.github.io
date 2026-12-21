@@ -183,7 +183,7 @@ Five instructions, arguments in registers; the loop already computed the address
 | **Branch misses** | ~0.00% | ~0.00% | ~0.00% |
 | **ns/call** | 3.74 | 2.88 | 2.42 |
 
-The CPU predicts the indirect call target perfectly in every case. The variant version actually has the *highest* IPC (3.44); the CPU is executing those extra instructions efficiently, with no pipeline stalls. It's simply doing more work per call. The 69% instruction overhead maps directly to the 30% cycle overhead, which maps to the 28% wall-time difference.
+Branch misses round to zero in all three runs. In this original, unaligned run, `std::visit` retired 69% more instructions than virtual dispatch but took only 30% more cycles. It had the highest IPC (3.44). These totals don't tell us how many cycles the captures alone cost.
 
 ### libc++ (Clang/LLVM): Pure Function Pointer Table
 
@@ -207,7 +207,7 @@ libstdc++ at least has a path to optimization (GCC 12 added a switch for small v
 
 ## The valueless_by_exception Tax
 
-There's one more cost hidden in every `std::visit` call. Before dispatching, `std::visit` checks whether the variant is in a `valueless_by_exception` state:
+There's one more check in the source, but it doesn't always make it into the binary. Before dispatching, `std::visit` checks for `valueless_by_exception`:
 
 ```cpp
 // libstdc++ 11.4, <variant> line 1738
@@ -243,7 +243,7 @@ But change one alternative to a non-trivially-copyable type (say, a struct conta
 
 That `cmpb $-1` / `je` pair runs on every visit call, branching to a cold path that throws. The CPU branch predictor handles it well (always not-taken), but it's an instruction pair that has no equivalent in virtual dispatch, where a vtable pointer is always valid if the object exists.
 
-libc++ has no equivalent `_Never_valueless_alt` optimization. It always emits the check, even for trivially copyable types.
+libc++ 19.1.0 has no equivalent of `_Never_valueless_alt`. Whether its check survives in the machine code depends on what the optimizer can prove.
 
 ## Where the 28% Goes
 
@@ -251,15 +251,15 @@ Side by side:
 
 | Aspect | Virtual dispatch | `std::visit` |
 |--------|-----------------|------------|
-| **Dispatch loads** | 2 dependent loads (vptr, then vtable entry; serial) | 1 discriminant load + 1 table lookup (independent; parallel) |
+| **Dispatch loads** | Load vptr, then vtable entry | Load discriminant, then table entry |
 | **Extra per-call work** | None | 2 stores to build lambda capture (caller) + 2 loads to read it back (callee) |
 | **Argument passing** | Registers (`%rdi` = this, `%rsi`/`%rdx` = args) | Stack (lambda capture struct round-trip) |
 | **Branch prediction** | Monomorphic sites predict perfectly | Same after warmup; single target from same call site |
 | **Inlinability** | Compiler can devirtualize known types | Function pointer calls are opaque to optimizer |
-| **Valueless check** | None; vtable pointer is always valid | Elided for trivially copyable types (libstdc++); always present (libc++) |
+| **Valueless check** | Not applicable | Elided in this GCC 11.4.0 loop |
 | **Storage** | Heap-allocated, pointer indirection | Stack-allocated, cache-local |
 
-`std::visit` has *fewer* dependent dispatch loads than virtual: its discriminant and table base are independent, while virtual's vtable lookup must wait for the vptr load. The 28% comes from the lambda capture indirection.
+Both paths have two dependent loads. For `std::visit`, `%r14` already holds the table base, but `call *(%r14,%rax,8)` needs the index in `%rax` from the discriminant load. The extra work here is passing the captures through the stack and recomputing the address in the callee.
 
 The last row is the one that makes `std::variant` attractive: no heap allocation, no pointer indirection for the data itself. For access patterns that read the stored value frequently but dispatch infrequently, variant wins. But for dispatch-heavy hot paths where every call goes through `std::visit`, the dispatch mechanism's overhead outweighs the storage advantage.
 

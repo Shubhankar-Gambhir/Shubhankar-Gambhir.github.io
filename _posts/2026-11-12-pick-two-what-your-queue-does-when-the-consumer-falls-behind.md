@@ -16,7 +16,7 @@ My last queue post ended with an unbounded queue growing until the kernel killed
 
 Between 2020 and 2025, the JVM's asynchronous logger gave four answers. The first, proposed for mainline, was to make room, and it lasted ten days. The second threw away the oldest message, the third the newest, and the fourth, which shipped in JDK 25, lets whoever starts the JVM choose between dropping and making the logging thread wait.
 
-This is a history post: the numbers are quoted from the HotSpot engineers who wrote and reviewed the code, and I measured none of them except where I link my own queue benchmarks.
+Apart from my linked queue benchmarks, the numbers come from the HotSpot engineers who wrote and reviewed the code.
 
 HotSpot, the C++ program at the core of OpenJDK, sometimes parks every application thread at what it calls a safepoint so the garbage collector can work. Anything the collector does during that stop-the-world pause, including writing a log line, makes it longer.
 
@@ -48,7 +48,7 @@ Two days later David Holmes [questioned the bound itself](https://mail.openjdk.o
 
 > It can be proven that we cannot have all three guarantees at the same time: **non-blocking**, **bounded memory** and **log fidelity**.
 
-Non-blocking was the whole point of the feature, so "we think it's fair to trade log fidelity for non-blocking".
+Here *non-blocking* means no waiting for buffer space. Producers still take a mutex. Liu chose to "trade log fidelity for non-blocking".
 
 The same day, Robbin Ehn offered a way to stop the lock from ever blocking a logger: ["If you instead use two arrays, one active and one for flushing, you can swap them with atomic stores from the flushing thread."](https://mail.openjdk.org/pipermail/hotspot-dev/2021-March/050479.html) Loggers would claim slots with an atomic increment, and an RCU-style wait would tell the flusher when the old array was free.
 

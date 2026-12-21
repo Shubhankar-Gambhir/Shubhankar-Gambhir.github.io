@@ -12,7 +12,7 @@ image:
   hero: false
 ---
 
-In a [previous post]({% post_url 2026-05-19-why-std-visit-may-be-slower-than-a-vtable %}), I showed that `std::variant + std::visit` was 28% slower than virtual dispatch on GCC 11 (with code alignment controlled, as in every table here, the gap is 1.56x), and traced the overhead to libstdc++'s implementation: a compile-time-generated function pointer table, a lambda capture round-trip through the stack, and an unconditional valueless check.
+In a [previous post]({% post_url 2026-05-19-why-std-visit-may-be-slower-than-a-vtable %}), I showed that `std::variant + std::visit` was 28% slower than virtual dispatch on GCC 11.4.0 (with code alignment controlled, as in every table here, the gap is 1.56x), and traced the overhead to libstdc++'s implementation: a compile-time-generated function pointer table and a lambda capture round-trip through the stack. The compiler eliminated the valueless check.
 
 The analysis held for one version of one standard library. "Variant is slower than virtual" turned out to be a fact about GCC 11's libstdc++.
 
@@ -59,7 +59,7 @@ switch (__v.index()) {
 
 This alone wouldn't help much; the switch still dispatches on every call. The second stage is what the optimizer does: since the variant doesn't change type inside the loop, the compiler hoists the switch above the loop and jumps directly to the matching case's loop body. The switch runs once; the loop runs 100M times with the visitor inlined. (The optimization depends on the variant staying type-stable across iterations. [Part 5]({% post_url 2026-06-02-when-dispatch-mechanism-choice-stops-mattering %}) measures what happens when it doesn't.)
 
-Here's the GCC 9 hot loop (pre-switch, representative of GCC 9-11):
+Here's the GCC 9.5.0 hot loop. Unlike GCC 11.4.0 in the previous post, it keeps the valueless check (`cmpb` and `cmove`):
 
 ```nasm
 ; GCC 9 -- function pointer table dispatch

@@ -4,8 +4,8 @@ date: 2026-06-24
 categories: [C++, Performance]
 tags: [concurrency, mutex, atomic, false-sharing, cache-line, memory-ordering, benchmarks, cpp20, arm, striped-counter]
 description: >-
-  Mutex, atomic, and striped counters on x86 and ARM. False sharing costs 31x; relaxed vs
-  seq_cst costs nothing for RMW, and the disassembly shows why.
+  Mutex, atomic, and striped counters on x86 and ARM. False sharing costs 31x, but I found
+  no consistent throughput penalty for seq_cst in this fetch_add loop.
 image:
   path: /assets/img/og/what-does-a-lock-actually-cost-concurrent-counter-benchmarks.png
   alt: "What Does a Lock Actually Cost? Concurrent Counters in C++"
@@ -14,7 +14,7 @@ image:
 
 It is a common assumption that a mutex is slower than an atomic. That part is not in question. What I never had was the actual number: how many nanoseconds the difference costs, and whether it holds up once threads start fighting over the same line or the architecture changes underneath. So I decided to see for myself.
 
-I built four concurrent counter variants in C++17, added three more in C++20, and measured them across thread counts on an Intel Xeon Gold 6130 and an ARM Neoverse-N1. I was sure seq_cst would cost something on ARM. It didn't, and working out why sent me into the disassembler.
+I built four concurrent counter variants in C++17, added three more in C++20, and measured them across thread counts on an Intel Xeon Gold 6130 and an ARM Neoverse-N1. I was sure `seq_cst` would hurt throughput on ARM. When the numbers didn't bear that out, I went to the disassembler.
 
 The companion repo is [on GitHub](https://github.com/Shubhankar-Gambhir/concurrent-data-structures-cpp). Everything here is reproducible with `make bench`.
 
@@ -110,21 +110,21 @@ The picture changes the moment two threads want the same cache line.
 
 The mutex falls off a cliff at two threads. On x86 it drops from 38.7M to 6.7M, an 83% loss from a single competitor, and never recovers.
 
-ARM absorbs contention better. At two threads `AtomicCounter` drops from 196M to 108M, a 45% loss, against x86's fall from 116M to 16M, an 86% loss. The reason is in the instructions. The Neoverse-N1 implements an atomic add as a load-exclusive / store-exclusive retry loop (`ldxr` / `stxr`) that fails and retries locally when another core touches the line, while x86's `lock xadd` must win exclusive ownership of the line through the coherence protocol before it can complete.
+Adding a second thread cost `AtomicCounter` 45% of its throughput on the Neoverse-N1 (196.2M to 108.5M ops/sec), against 86% on the Xeon (115.8M to 16.1M). Comparing two machines doesn't isolate the cause of that gap.
 
-## relaxed vs seq_cst: Why They Cost the Same
+## relaxed vs seq_cst in a fetch_add Loop
 
-Here is the result I was most sure I had wrong. `AtomicCounter` (relaxed) and `AtomicSeqCstCounter` post identical numbers at every thread count, on *both* architectures. I expected x86 to tie and ARM to diverge. ARM did not diverge. So I went to the disassembly.
+I expected `seq_cst` to cost more on ARM. Instead I saw 108.5M ops/sec relaxed and 108.2M sequentially consistent at two threads. The bigger gap was on the Xeon, and it went the other way: 16.1M versus 21.1M. Neither machine showed a consistent penalty for `seq_cst`.
 
-On x86 the tie is no mystery. Both orders compile to one instruction ([Compiler Explorer](https://godbolt.org/z/of1MTz4nG)):
+On x86 both orders compile to the same instruction ([Compiler Explorer](https://godbolt.org/z/of1MTz4nG)):
 
 ```nasm
         lock xaddq  %rax, (counter)   # atomic read-modify-write, full barrier
 ```
 
-The `lock` prefix on x86 is already a full barrier. The `memory_order` argument only tells the *compiler* what it may reorder around the instruction. The opcode is the same, so the cost is identical by construction.
+The locked add already acts as a full memory barrier on x86. The two orders give the compiler different freedom to reorder surrounding operations, but there's no extra instruction here to explain the throughput gap.
 
-ARM is where I expected to be vindicated. The benchmark was built with `-O2` and nothing else, and Ubuntu's GCC 13 defaults to outline-atomics, so each order becomes a call to a runtime-dispatched helper rather than inline instructions ([Compiler Explorer](https://godbolt.org/z/j57eWPnx8)):
+On ARM I built with just `-O2`. Ubuntu's GCC 13.3.0 defaults to outline atomics, so each order becomes a call to a runtime-dispatched helper ([Compiler Explorer](https://godbolt.org/z/j57eWPnx8)):
 
 ```nasm
 _Z17fetch_add_relaxedv:
@@ -144,9 +144,9 @@ f_relax:    ldadd    x1, x1, [x0]     # atomic add, no ordering
 f_seq_cst:  ldaddal  x1, x1, [x0]     # atomic add, acquire (a) + release (l)
 ```
 
-So the difference comes down to `ldadd` against `ldaddal`. The ordering is right there in the `al` suffix. Why no measured difference? Because of what the ordering acts on. The acquire stops *later* memory operations from being reordered before the RMW; the release stops *earlier* ones from being reordered after it. In a tight loop whose entire body is one `fetch_add`, there are no surrounding loads or stores to hold back, and the atomic add must make its result globally visible to complete regardless of ordering, which is the part that costs.
+The `al` in `ldaddal` matters. Acquire keeps later memory operations from moving before the add; release keeps earlier ones from moving after it. Here each iteration just increments the same counter. There's little independent memory traffic for that ordering to constrain.
 
-The difference reappears the instant you use standalone loads and stores instead of an RMW. The same probe shows it plainly ([Compiler Explorer](https://godbolt.org/z/j57eWPnx8)):
+What about standalone loads and stores? The same probe shows different instructions for those too ([Compiler Explorer](https://godbolt.org/z/j57eWPnx8)):
 
 ```nasm
 store relaxed:  str   x0, [x1]    # plain store
@@ -155,7 +155,7 @@ load  relaxed:  ldr   x0, [x0]    # plain load
 load  seq_cst:  ldar  x0, [x0]    # load-acquire
 ```
 
-`str`/`ldr` and `stlr`/`ldar` are different instructions with different costs, and there a relaxed-versus-seq_cst benchmark would finally separate. That is the natural next experiment: a producer-consumer where one thread writes data then a release flag, and the other reads the acquire flag then the data. There, the ordering is not just measurable, it is required for correctness; dropping to relaxed on both sides is a data race, not an optimization.
+I didn't time these. Different opcodes alone don't tell you how much throughput changes. For a producer publishing non-atomic data through a flag, correctness comes first: a release store and an acquire load that sees it make the data safe to read. If the flag is the only synchronization, switching both operations to relaxed introduces a data race on the payload.
 
 ## The False Sharing Tax
 

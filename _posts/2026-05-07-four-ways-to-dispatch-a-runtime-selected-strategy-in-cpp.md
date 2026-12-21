@@ -246,11 +246,11 @@ Conventional CRTP also uses `static_cast`, but it casts `this`, which is always 
 
 ## Comparison
 
-All measurements on an Intel Xeon Gold 6130, 100M iterations with G1 barriers, compiled with GCC 11 at `-O2 -march=skylake-avx512`.
+With one fixed target, virtual dispatch, a function pointer and decoupled CRTP tie. The timings are from [Part 6's aligned rerun]({% post_url 2026-06-10-the-048-ns-ghost-how-code-alignment-broke-our-dispatch-benchmarks %}): 100M calls with G1 barriers on an Intel Xeon Gold 6130, GCC 11.4.0 at `-O2 -march=skylake-avx512 -fcf-protection -falign-functions=64 -falign-loops=64`.
 
 | | Virtual | FnPtr | variant | Decoupled CRTP |
 |---|---|---|---|---|
-| **Dispatch overhead** | +1.4 ns | +0.9 ns | +2.2 ns | +0.9 ns |
+| **Time per call (aligned)** | 2.40 ns | 2.39 ns | 3.59 ns | 2.39 ns |
 | **Binary size (text)** | 6.8 KB | 4.7 KB | 5.2 KB | 7.9 KB |
 | **Compile time** | 0.38s | 0.25s | 0.32s | 0.29s |
 | **Lines of code** | 90 | 65 | 76 | 346 |
@@ -260,13 +260,13 @@ All measurements on an Intel Xeon Gold 6130, 100M iterations with G1 barriers, c
 | **Error messages** | Clear | Clear | Moderate | Poor |
 | **Debuggability** | Excellent | Good | Moderate | Moderate |
 
-*Update (November 2026): these timings were taken without `-falign-functions=64 -falign-loops=64`. [Part 6]({% post_url 2026-06-10-the-048-ns-ghost-how-code-alignment-broke-our-dispatch-benchmarks %}) found that the 0.5 ns gap between virtual dispatch and the function pointer was code placement rather than the vtable's extra load: with alignment controlled, GCC 11 runs virtual at 2.40 ns, function pointer and CRTP at 2.39, and variant at 3.59. Variant's penalty is real. The other three tie on a monomorphic call site, so the speed question in the Decision Framework flowchart only separates CRTP from virtual once the call site is polymorphic, where [Part 5]({% post_url 2026-06-02-when-dispatch-mechanism-choice-stops-mattering %}) measures virtual about 1 ns behind. The non-timing rows are unaffected.*
+*Update (November 2026): the original row reported overhead relative to a baseline, without controlling alignment: +1.4 ns virtual, +0.9 ns function pointer, +2.2 ns variant and +0.9 ns CRTP. The apparent 0.5 ns cost of the extra vtable load came from code placement. The table now gives total time per call. The other rows are unchanged.*
 
-CRTP and function pointer tie at +0.9 ns, but CRTP is the only approach where barrier concerns compose instead of being duplicated. That composability comes at a price: 5x more code, the largest binary (+67%), and the steepest learning curve.
+Decoupled CRTP lets you compose barrier layers at compile time. Compared with the function pointer implementation, it takes about five times as much code and produces a 67% larger text section.
 
 Variant is the slowest despite having no vtable. The overhead comes from libstdc++'s `std::visit`, which builds a lambda capture struct and indexes into its own function pointer table on every call ([Part 3]({% post_url 2026-05-19-why-std-visit-may-be-slower-than-a-vtable %}) traces exactly where those cycles go). This result is specific to GCC 11; [Part 4]({% post_url 2026-05-25-your-stdlib-implementation-matters-more-than-the-dispatch-pattern %}) shows that GCC 12 added a switch optimization that drops variant from 3.72 ns to 1.44 ns, making it the *fastest* mechanism. Adding a new type means modifying the variant typedef everywhere.
 
-Virtual dispatch sits in the middle on almost every dimension. Most debuggable, easiest to understand, and the ~0.5 ns extra over a function pointer is rarely the bottleneck. For most codebases, this is the right default.
+I'd default to virtual dispatch when I need a class hierarchy. It's the easiest version to understand and debug, and for a fixed target it ran just as fast as the function pointer.
 
 CRTP (0.29s) compiles faster than virtual (0.38s) despite 5x more code: virtual needs full class definitions visible at every call site for vtable layout, while CRTP templates only instantiate what each translation unit needs. Function pointer is fastest (0.25s) with no class hierarchy and no templates.
 
@@ -282,19 +282,17 @@ flowchart TD
     A[Need runtime plugin dispatch?] --> B{Extensibility with new types\nor new operations?}
     B -- New types --> F{Need composable layers?}
     B -- New operations --> D["std::variant + std::visit"]
-    F -- Yes --> G{Zero-overhead dispatch\non hot path?}
+    F -- Yes --> G{Compose at compile time?}
     F -- No --> E[Function pointer]
     G -- Yes --> H[Decoupled CRTP + Lazy Resolution]
     G -- No --> I[Virtual dispatch]
 ```
 
-The flowchart asks about extension and composition before it asks about speed. The spread between the fastest and slowest mechanism in the table above is about 1.3 ns per call, and if you're on GCC 12 or later even the order changes.
-
-One thing it leaves out is that every number in this post is monomorphic. Each run dispatches to a single plugin type, so the branch predictor sees the same target on every iteration and gets it right every time. If your hot loop switches types per call, the predictor becomes the dominant cost and the ranking changes. [Part 5]({% post_url 2026-06-02-when-dispatch-mechanism-choice-stops-mattering %}) measures three polymorphic workloads and redraws the flowchart.
+One assumption runs through this chart: the call site is *monomorphic*. Each run dispatches to a single plugin type, so the branch predictor sees the same target every time. If your loop switches types between calls, [Part 5]({% post_url 2026-06-02-when-dispatch-mechanism-choice-stops-mattering %}) measures three polymorphic workloads and redraws the flowchart.
 
 ---
 
-*All four implementations, benchmarks, and build instructions are in the [companion repository](https://github.com/Shubhankar-Gambhir/cpp-dispatch-benchmark). Measured on Intel Xeon Gold 6130, GCC 11, libstdc++, `-O2 -march=skylake-avx512`. The assembly listings come from Ubuntu 22.04's GCC 11.4, whose defaults add `-fPIE -fstack-protector-strong -fstack-clash-protection -fcf-protection`; the Compiler Explorer links spell those flags out.*
+*All four implementations, benchmarks, and build instructions are in the [companion repository](https://github.com/Shubhankar-Gambhir/cpp-dispatch-benchmark). Original measurements: Intel Xeon Gold 6130, GCC 11.4.0, libstdc++, `-O2 -march=skylake-avx512`. The aligned timings use the flags in [Comparison](#comparison). The assembly listings come from Ubuntu 22.04's GCC 11.4, whose defaults add `-fPIE -fstack-protector-strong -fstack-clash-protection -fcf-protection`; the Compiler Explorer links spell those flags out.*
 
 *This series grew out of my [C++ Online 2026 talk](https://www.youtube.com/watch?v=4aMaSaFW5Qo) on how OpenJDK's barrier system uses these patterns in production.*
 
