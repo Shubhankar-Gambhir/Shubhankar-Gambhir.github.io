@@ -188,4 +188,4 @@ No benchmarks here: every number is quoted from the linked sources. The sketch o
 
 **Previously:** [HotSpot for C++ Programmers: The Queue in a Pointer Store]({% post_url 2026-10-28-hotspot-for-cpp-programmers-the-queue-inside-a-java-pointer-store %})
 
-**Next:** Two Commits, One Day: The Queue HotSpot Added and the Queue It Deleted (coming soon)
+**Next:** [Two Commits, One Day: The Queue HotSpot Added and the Queue It Deleted]({% post_url 2026-12-22-two-commits-one-day-the-queue-hotspot-added-and-the-queue-it-deleted %})
