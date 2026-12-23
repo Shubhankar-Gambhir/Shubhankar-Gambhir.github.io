@@ -39,3 +39,4 @@ hotspot:
     - 2026-11-12-pick-two-what-your-queue-does-when-the-consumer-falls-behind
     - 2026-12-22-two-commits-one-day-the-queue-hotspot-added-and-the-queue-it-deleted
     - 2026-12-23-a-lock-free-queue-with-one-user
+    - 2026-12-23-who-frees-the-node-a-tag-a-grace-period-and-a-hazard-pointer

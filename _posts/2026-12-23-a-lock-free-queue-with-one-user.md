@@ -175,4 +175,4 @@ On 14 November 2025 Barrett [deleted the queue and its tests](https://github.com
 
 **Previously:** [Two Commits, One Day: The Queue HotSpot Added and the Queue It Deleted]({% post_url 2026-12-22-two-commits-one-day-the-queue-hotspot-added-and-the-queue-it-deleted %})
 
-**Next:** Who Frees the Node? A Tag, a Grace Period and a Hazard Pointer (coming soon)
+**Next:** [Who Frees the Node? A Tag, a Grace Period and a Hazard Pointer]({% post_url 2026-12-23-who-frees-the-node-a-tag-a-grace-period-and-a-hazard-pointer %})

@@ -1,0 +1,81 @@
+post: _posts/2026-12-23-who-frees-the-node-a-tag-a-grace-period-and-a-hazard-pointer.md
+sketch: tools/hotspot_series/sketches/who-frees-the-node-a-tag-a-grace-period-and-a-hazard-pointer.cpp
+
+quotes:
+  - id: users-no-idea
+    text: 'Not to mention that users have no idea what number to put in to this JVM option.'
+    url: https://mail.openjdk.org/pipermail/hotspot-dev/2025-February/101290.html
+  - id: versioned
+    text: 'ZGC uses a mark stack space of limited range to be able to create versioned pointers to solve the ABA problem when pushing and popping mark stacks.'
+    url: https://bugs.openjdk.org/browse/JDK-8347335
+  - id: 200-percent
+    text: 'In one situation on a real world application, a 200% overall throughput improvement has been observed by this change.'
+    url: https://mail.openjdk.org/pipermail/hotspot-gc-dev/2016-May/018147.html
+  - id: stay-close-abp
+    text: 'stay close to ABP, rather than use some hybrid.'
+    url: https://mail.openjdk.org/pipermail/hotspot-gc-dev/2020-April/029261.html
+  - id: aba-left-to-client
+    text: "This class doesn't attempt to solve the ABA problem, instead leaving that to the client."
+    url: https://mail.openjdk.org/pipermail/hotspot-gc-dev/2019-January/024463.html
+  - id: holmes-counter
+    text: "Sorry no, I don't understand what this counter is doing at all."
+    url: https://mail.openjdk.org/pipermail/hotspot-dev/2018-April/031498.html
+  - id: protected-load
+    text: 'the fence in critical_section_begin prohibits the load of test pointer from floating up.'
+    url: https://mail.openjdk.org/pipermail/hotspot-dev/2018-April/031499.html
+  - id: holmes-better-sense
+    text: 'Okay I have a better sense of how the access to the data completes the handshake.'
+    url: https://mail.openjdk.org/pipermail/hotspot-dev/2018-April/031502.html
+  - id: stack-exhausted
+    text: 'We have 200G heap and zookeeper stress test failed in about one hour with exhausted mark stack space'
+    url: https://bugs.openjdk.org/browse/JDK-8260267
+  - id: unlimited-problematic
+    text: 'Making it unlimited is problematic (because the mark stacks need a common base pointer, so there needs to be an address space reservation that fits somewhere)'
+    url: https://bugs.openjdk.org/browse/JDK-8260267
+  - id: doubles-marking
+    text: 'roughly doubles the marking time for the provided reproducer.'
+    url: https://mail.openjdk.org/pipermail/hotspot-gc-dev/2021-April/034522.html
+  - id: partial-stacks
+    text: 'Currently, whenever a GC worker has drained its home stripe it will always flush all remaining mark stacks.'
+    url: https://bugs.openjdk.org/browse/JDK-8265116
+  - id: only-gc-workers-pop
+    text: 'Only popping nodes from the mark stacks requires hazard pointers, and only GC workers pop entries from the mark stacks.'
+    url: https://mail.openjdk.org/pipermail/hotspot-dev/2025-February/101290.html
+  - id: native-allocation
+    text: 'This also allows using plain malloc/free instead of a custom contiguous memory allocator for these structures.'
+    url: https://mail.openjdk.org/pipermail/hotspot-dev/2025-February/101290.html
+  - id: uaf-8391060
+    text: 'This reordering can lead to one thread missing another threads hazard pointer publishing while the publishing thread misses the head change. This results in a use after free.'
+    url: https://bugs.openjdk.org/browse/JDK-8391060
+  - id: batch-fence
+    text: 'As we batch the unlinking it is enough to do this only when we decide to process the hazard pointers.'
+    url: https://bugs.openjdk.org/browse/JDK-8391060
+  - id: tso-cant-verify
+    text: "My platform is x86-64 (tso), so I can't write a case to verify it."
+    url: https://mail.openjdk.org/pipermail/hotspot-jfr-dev/2019-November/000868.html
+  - id: eventually
+    text: 'The lack of a fence at this location is mainly premised on the fact _pos becomes visible "eventually" and that is ok, at least at a higher level.'
+    url: https://mail.openjdk.org/pipermail/hotspot-jfr-dev/2019-November/000869.html
+
+versions:
+  - {id: task-queue, commit: 8153779ad32, expect_first_tag: jdk7-b24}
+  - {id: overflow-refill, commit: 423717c1568, expect_first_tag: jdk-9+127}
+  - {id: grace-period, commit: a0a4b1981b8, expect_first_tag: jdk-11+10}
+  - {id: jfr, commit: a060be188df, expect_first_tag: jdk-11+14}
+  - {id: original-zgc, commit: e7af7a4aef3, expect_first_tag: jdk-11+18}
+  - {id: rename-limit, commit: f50c8dddfaf, expect_first_tag: jdk-12+7}
+  - {id: free-list, commit: 5c83330cf88, expect_first_tag: jdk-13+5}
+  - {id: jfr-ordering, commit: d713fb8aa23, expect_first_tag: jdk-14+26}
+  - {id: local-steal, commit: 31abe68fa45, expect_first_tag: jdk-17+20}
+  - {id: reduce-usage, commit: aba22656829, expect_first_tag: jdk-17+24}
+  - {id: hazard-pointers, commit: 65f79c145b7, expect_first_tag: jdk-25+12}
+  - {id: reclaim-order, commit: 8ca671b95ff, expect_first_tag: jdk-28+14}
+
+forbidden:
+  - pattern: '(?i)\bcrash'
+    near: '8391060'
+    why: A possible use-after-free was documented, not a field failure.
+  - pattern: '(?i)LP64'
+    why: Avoid the unverified task-queue macro anecdote.
+  - pattern: '(?i)hazard pointers (were chosen )?over (RCU|GlobalCounter) because'
+    why: The review does not record a comparison of those alternatives.

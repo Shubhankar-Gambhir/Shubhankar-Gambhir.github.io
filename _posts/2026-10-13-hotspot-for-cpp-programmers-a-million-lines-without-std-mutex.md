@@ -62,7 +62,7 @@ The ones that matter for queues:
 | Application threads | `JavaThread` | Run the user's Java code. GC literature calls them mutators, because from the collector's point of view their job is to mutate the object graph. | every post |
 | VMThread | `NonJavaThread` | A single thread that runs "VM operations": anything that needs the whole JVM stopped. | [Two Commits, One Day]({% post_url 2026-12-22-two-commits-one-day-the-queue-hotspot-added-and-the-queue-it-deleted %}) |
 | Compiler threads | `JavaThread` | Pull methods off the compile queue and JIT them. | [Two Commits, One Day]({% post_url 2026-12-22-two-commits-one-day-the-queue-hotspot-added-and-the-queue-it-deleted %}) |
-| GC worker threads | `NonJavaThread` | Do the collector's parallel work; they share it by stealing from each other. | Who Frees the Node? (upcoming) |
+| GC worker threads | `NonJavaThread` | Do the collector's parallel work; they share it by stealing from each other. | [Who Frees the Node?]({% post_url 2026-12-23-who-frees-the-node-a-tag-a-grace-period-and-a-hazard-pointer %}#where-the-extra-work-went) |
 | Concurrent GC threads | `NonJavaThread` | Run collector phases alongside the application, such as concurrent marking. | [the next post]({% post_url 2026-10-28-hotspot-for-cpp-programmers-the-queue-inside-a-java-pointer-store %}); [A Lock-Free Queue With One User]({% post_url 2026-12-23-a-lock-free-queue-with-one-user %}) |
 | Service thread | `JavaThread` | A catch-all housekeeper that drains several event queues. | not covered in this series |
 | JFR recorder, async log writer | mixed | Drain diagnostic data that other threads produce. | [Pick Two]({% post_url 2026-11-12-pick-two-what-your-queue-does-when-the-consumer-falls-behind %}) (the async log writer) |
