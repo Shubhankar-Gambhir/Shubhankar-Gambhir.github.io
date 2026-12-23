@@ -168,4 +168,4 @@ Try it under ordinary load and in a burst. If almost every arrival finds the ser
 
 **Previously:** [Pick Two: Grow, Drop, or Stall]({% post_url 2026-11-12-pick-two-what-your-queue-does-when-the-consumer-falls-behind %})
 
-**Next:** A Lock-Free Queue With One User (coming soon)
+**Next:** [A Lock-Free Queue With One User]({% post_url 2026-12-23-a-lock-free-queue-with-one-user %})

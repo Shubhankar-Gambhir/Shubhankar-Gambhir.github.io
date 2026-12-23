@@ -1,0 +1,112 @@
+post: _posts/2026-12-23-a-lock-free-queue-with-one-user.md
+sketch: tools/hotspot_series/sketches/a-lock-free-queue-with-one-user.cpp
+
+# The PDF is not HTML. Check section 2.2 against the paper, not its DOI landing page.
+paper:
+  id: g1-paper
+  url: https://doi.org/10.1145/1029873.1029879
+  text: 'Each thread has an associated remembered set log'
+
+quotes:
+  - id: marking-never-complete
+    text: 'marking cycles would start but never complete'
+    url: https://bugs.openjdk.org/browse/JDK-7011379
+  - id: delayed-work
+    text: 'The SATB queue compaction feature can keep unmarked objects in the queue until the pause.'
+    url: https://bugs.openjdk.org/browse/JDK-8205353
+  - id: locks-mess
+    text: 'The G1 barrier queue locks are a mess.'
+    url: https://bugs.openjdk.org/browse/JDK-8182703
+  - id: dodge-barrier-locks
+    text: 'In some cases, object writes have been moved out of locks and replaced with lock-free CAS, only to dodge the G1 write barrier locks.'
+    url: https://mail.openjdk.org/pipermail/hotspot-gc-dev/2017-June/020018.html
+  - id: nsd-8212826
+    text: "Performance testing found no significant difference. That's expected, since any previous contention on the buffer allocator free list lock will be closely associated with contention on the completed buffer list lock."
+    url: https://mail.openjdk.org/pipermail/hotspot-gc-dev/2019-January/024463.html
+  - id: nsd-8225255
+    text: 'Performance testing found no significant difference.'
+    url: https://mail.openjdk.org/pipermail/hotspot-gc-dev/2019-June/026272.html
+  - id: filtering
+    text: 'On the mutator side, buffer filtering reduces the amount of buffer completion substantially.'
+    url: https://mail.openjdk.org/pipermail/hotspot-gc-dev/2019-June/026272.html
+  - id: enabler
+    text: 'The purpose of this change is not to directly improve performance, but to make later performance improvements possible or at least easier.'
+    url: https://mail.openjdk.org/pipermail/hotspot-gc-dev/2019-June/026272.html
+  - id: oldest
+    text: 'often the mutator will keep accessing the same memory areas again, immediately generating new card entries.'
+    url: https://bugs.openjdk.org/browse/JDK-8139652
+  - id: nsc-8237143
+    text: 'Normal performance testing showed no significant change.'
+    url: https://mail.openjdk.org/pipermail/hotspot-gc-dev/2020-January/028317.html
+  - id: specjbb
+    text: 'specjbb2015 on a very big machine showed a 3.5% average critical-jOPS improvement, though not statistically significant'
+    url: https://mail.openjdk.org/pipermail/hotspot-gc-dev/2020-January/028317.html
+  - id: last-buffer
+    text: 'the pop operation is unable to return the last element in the queue'
+    url: https://bugs.openjdk.org/browse/JDK-8238867
+  - id: second-user
+    text: 'In JDK-8236485, we will need to reuse such lock-free FIFO queue.'
+    url: https://bugs.openjdk.org/browse/JDK-8263551
+  - id: pretty-ugly
+    text: "But it's pretty ugly for a general utility, which is why I left this queue class buried inside G1DCQS rather than hoisting it out and generalizing it."
+    url: https://mail.openjdk.org/pipermail/hotspot-gc-dev/2021-March/034477.html
+  - id: stronger-guarantees
+    text: 'The old name suggests stronger guarantees than actually provided.'
+    url: https://mail.openjdk.org/pipermail/hotspot-dev/2021-June/052667.html
+  - id: apparent-empty
+    text: 'A queue may temporarily appear to be empty even though elements have been'
+    url: https://raw.githubusercontent.com/openjdk/jdk/jdk-25-ga/src/hotspot/share/utilities/nonblockingQueue.hpp
+  - id: like-1-8000
+    text: 'Reproduction rate with this test is like 1/8000.'
+    url: https://bugs.openjdk.org/browse/JDK-8273383
+  - id: counts
+    text: 'Num entries in completed buffers should be 42569 but are 7241'
+    url: https://bugs.openjdk.org/browse/JDK-8273383
+  - id: x-y-floor
+    text: 'dropping the list containing `X`, `Y`, &etc on the floor.'
+    url: https://mail.openjdk.org/pipermail/hotspot-gc-dev/2022-January/038371.html
+  - id: stress-rerun
+    text: 'With this change, there were no failures in more than 60K runs.'
+    url: https://mail.openjdk.org/pipermail/hotspot-gc-dev/2022-January/038371.html
+  - id: mancao-fence
+    text: 'Surprisingly, removing the store-load fence or the enqueue operation does not reduce overhead much.'
+    url: https://bugs.openjdk.org/browse/JDK-8226197
+  - id: epoch
+    text: 'This proposal has been superseded by JDK-8340827.'
+    url: https://bugs.openjdk.org/browse/JDK-8236485
+  - id: jep522-12
+    text: 'on x64, write barriers are reduced from around 50 instructions to just 12.'
+    url: https://openjdk.org/jeps/522
+  - id: no-sync-per-write
+    text: 'This removes the necessity for synchronization for every reference write. Also no card enqueuing is required any more.'
+    url: https://bugs.openjdk.org/browse/JDK-8342382
+  - id: dead-code
+    text: "Those plans never came to fruition. And after JDK-8342382, it is no longer used by the G1 post-barrier. So it's now (somewhat complicated) dead code."
+    url: https://bugs.openjdk.org/browse/JDK-8371922
+  - id: sounded-cool
+    text: "I tried to use this once because it sounded cool but it didn't solve my problem iirc."
+    url: https://mail.openjdk.org/pipermail/hotspot-dev/2025-November/115107.html
+
+versions:
+  - {id: g1-import, commit: 18f3386a98e, expect_first_tag: jdk7-b39}
+  - {id: filter, commit: 05b7df20dd1, expect_first_tag: jdk7-b128}
+  - {id: lock-rank, commit: c1a71be1bff, expect_first_tag: jdk-10+21}
+  - {id: free-list, commit: 5c83330cf88, expect_first_tag: jdk-13+5}
+  - {id: satb-stack, commit: 805258f3a90, expect_first_tag: jdk-14+3}
+  - {id: g1-fifo, commit: ccbd819a016, expect_first_tag: jdk-15+10}
+  - {id: last-buffer, commit: 087074334de, expect_first_tag: jdk-15+11}
+  - {id: oldest-buffer, commit: b8a2b201b52, expect_first_tag: jdk-15+16}
+  - {id: extract-queue, commit: e2ec997b553, expect_first_tag: jdk-17+17}
+  - {id: rename, commit: 0c693e2f03b, expect_first_tag: jdk-18+3}
+  - {id: protect-push, commit: 69cfa9cb36a, expect_first_tag: jdk-18+32}
+  - {id: jep522, commit: 8d5c0056420, expect_first_tag: jdk-26+17}
+  - {id: deletion, commit: 91b97a49d48, expect_first_tag: jdk-26+25}
+
+forbidden:
+  - pattern: '(?i)one (production )?user in its (whole )?life'
+    why: Leyden used the queue outside mainline.
+  - pattern: '(?i)because (of )?batching'
+    near: 'no significant'
+    why: Each performance statement has its own context.
+  - pattern: '8368935'
+    why: The additional performance claim has not been verified.
