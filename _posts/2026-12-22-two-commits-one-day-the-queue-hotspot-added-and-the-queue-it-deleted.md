@@ -5,7 +5,7 @@ categories: [C++, Concurrency]
 tags: [concurrency, queue, producer-consumer, condition-variable, lock-free, hotspot, jvm, openjdk]
 description: >-
   Two consecutive OpenJDK commits turned two slots into a queue and a queue into one slot.
-  Why both made sense, and how an empty queue fooled the thread waiting for work to finish.
+  A later test caught a thread about to resume while another thread was still doing its work.
 image:
   path: /assets/img/og/two-commits-one-day-the-queue-hotspot-added-and-the-queue-it-deleted.png
   alt: "Two Commits, One Day: The Queue HotSpot Added and the Queue It Deleted"
@@ -14,9 +14,9 @@ image:
 
 On 29 September 2020, Robbin Ehn [turned two slots into a queue](https://github.com/openjdk/jdk/commit/6bddeb709d1d263d0d753909cabce7e755e7e27d) in HotSpot and, 46 minutes later, [turned a queue into one slot](https://github.com/openjdk/jdk/commit/431338bcb3c2979fff049f625da732955bdbeffe).
 
-The commits are consecutive in OpenJDK's history and first appeared in `jdk-16+18`. Read the two reviews and you'll find the same assumption in both: having several requests waiting at once would be rare. Why delete one queue and build the other?
+The commits are consecutive in OpenJDK's history and first appeared in `jdk-16+18`. Both reviews assumed that several requests would rarely be pending at once. The difference was how long a single request could keep the others waiting.
 
-Start with the second commit. HotSpot, the C++ virtual machine inside OpenJDK, has a dedicated thread called the VM thread. Other threads send it *VM operations*, often for work that requires every application thread to stop at a [safepoint]({% post_url 2026-10-13-hotspot-for-cpp-programmers-a-million-lines-without-std-mutex %}#stopping-threads-safepoints-and-handshakes).
+The queue Ehn deleted belonged to the VM thread, a dedicated thread in OpenJDK's HotSpot JVM. Other threads send it *VM operations*, often for work that requires every application thread to stop at a [safepoint]({% post_url 2026-10-13-hotspot-for-cpp-programmers-a-million-lines-without-std-mutex %}#stopping-threads-safepoints-and-handshakes).
 
 ## Every eleventh pick
 
@@ -32,7 +32,7 @@ The JDK 1.4 fix was a counter. Check the high-priority list first ten times, the
 
 ## What the queue used to buy you
 
-For one thing, you could submit a request and get on with your day. The caller allocated the operation on the heap, handed it off and returned. A [comment at one call site](https://github.com/openjdk/jdk/blob/6230791e9ef5767745f14c46b51548c842ba6082/src/hotspot/share/runtime/synchronizer.cpp#L1001-L1006) spelled out the ownership rule: "The VMThread will delete the op when completed."
+The queue used to support asynchronous requests. The caller allocated the operation on the heap, handed it off and returned. A [comment at one call site](https://github.com/openjdk/jdk/blob/6230791e9ef5767745f14c46b51548c842ba6082/src/hotspot/share/runtime/synchronizer.cpp#L1001-L1006) spelled out the ownership rule: "The VMThread will delete the op when completed."
 
 In November 2019, with the CMS garbage collector gone, [Ehn proposed dropping asynchronous VM operations](https://bugs.openjdk.org/browse/JDK-8234086). If the caller had to wait anyway, the request could live on its stack.
 
@@ -52,7 +52,7 @@ By September every caller submitting a VM operation waited for its own result, a
 
 The answer was [one pointer protected by a monitor](https://github.com/openjdk/jdk/blob/815ff4dc327fe17f2433c7d115a5a503af10f3c4/src/hotspot/share/runtime/vmThread.cpp#L339-L366). Think `std::mutex` and `std::condition_variable`. A requester waits for the pointer to be null, installs the address of its stack object and wakes the VM thread. Then it waits again, this time for the pointer to stop pointing at *its* request.
 
-Why not wait for null again? Suppose I submit A and you submit B. The VM thread finishes A, [clears the slot and wakes us both](https://github.com/openjdk/jdk/blob/815ff4dc327fe17f2433c7d115a5a503af10f3c4/src/hotspot/share/runtime/vmThread.cpp#L437-L441). You get the mutex first and install B. By the time I get it, the slot is full again. I can still go home: the VM thread couldn't have let you install B until it had finished with A.
+Waiting for null a second time could leave me waiting for someone else's work. Suppose my request A is in the slot and you're waiting to submit B. The VM thread finishes A, [clears the slot and wakes us both](https://github.com/openjdk/jdk/blob/815ff4dc327fe17f2433c7d115a5a503af10f3c4/src/hotspot/share/runtime/vmThread.cpp#L437-L441). You get the mutex first and install B. By the time I get it, the slot is full again. I know A is done: the VM thread couldn't have let you install B until it had finished with A.
 
 Dan Daugherty [spotted the price](https://mail.openjdk.org/pipermail/hotspot-dev/2020-September/043707.html). If ten threads want the slot, every completion wakes the lot and only one gets to install a request. [Holmes's reply](https://mail.openjdk.org/pipermail/hotspot-dev/2020-September/043716.html): "we no longer need a queue because we rarely have >1 VM-operations in-flight."
 
@@ -62,7 +62,7 @@ Coleen Phillimore [asked for a counter](https://mail.openjdk.org/pipermail/hotsp
 
 ## 08:50 UTC: A thread stuck in a socket read
 
-Now go back one commit. A *handshake* asks for work against a particular Java thread. The target can do the work itself, or another thread can sometimes do it on the target's behalf. In 2020 each target had [two slots](https://github.com/openjdk/jdk/blob/6d19fe65d1c1d8f41fd2f18afd09de134912505f/src/hotspot/share/runtime/handshake.hpp#L66-L72), one for handshakes from the VM thread and one for direct requests from other Java threads. You couldn't use the second as overflow for the first.
+The earlier commit dealt with *handshakes*, requests to do work on a particular Java thread. The target can do the work itself, or another thread can sometimes do it on the target's behalf. In 2020 each target had [two slots](https://github.com/openjdk/jdk/blob/6d19fe65d1c1d8f41fd2f18afd09de134912505f/src/hotspot/share/runtime/handshake.hpp#L66-L72), one for handshakes from the VM thread and one for direct requests from other Java threads. You couldn't use the second as overflow for the first.
 
 Ehn was adding asynchronous handshakes. The caller could return immediately, but only the target could execute the request. [The review](https://mail.openjdk.org/pipermail/hotspot-dev/2020-September/043183.html) gives the awkward case: the target might block on a socket for the rest of the JVM's life.
 
@@ -80,11 +80,11 @@ Holmes [asked about the backoff in the compare-and-swap loop](https://mail.openj
 
 ["No and no."](https://mail.openjdk.org/pipermail/hotspot-dev/2020-September/043433.html)
 
-Ehn [estimated](https://mail.openjdk.org/pipermail/hotspot-dev/2020-September/043826.html) that "99% of the time the queue is empty". A thread can check that without taking the lock. What that check actually tells you turned out to be the hard part.
+Ehn [estimated](https://mail.openjdk.org/pipermail/hotspot-dev/2020-September/043826.html) that "99% of the time the queue is empty". A thread can check that without taking the lock.
 
 ## The gap between popping and finishing
 
-In May 2021 [an assertion failed in testing](https://bugs.openjdk.org/browse/JDK-8266557). Consider a helper running the only pending handshake. It takes the lock, pops the request and starts executing it. The queue is now empty, but the helper is still working on the target's behalf.
+In May 2021 [an assertion failed in testing](https://bugs.openjdk.org/browse/JDK-8266557). A helper could take the lock, pop the only pending handshake and start executing it. The queue was then empty, but the helper was still working on the target's behalf.
 
 To decide whether it could resume, the target checked the lock and the queue without taking the lock itself. [Holmes explained the catch](https://mail.openjdk.org/pipermail/hotspot-runtime-dev/2021-May/048393.html): `Mutex::is_locked()` "can return false when the Mutex actually is locked." Both checks could say the coast was clear.
 
@@ -94,7 +94,7 @@ To decide whether it could resume, the target checked the lock and the queue wit
 
 Patricio Chilano Mateo [suggested a fence](https://mail.openjdk.org/pipermail/hotspot-runtime-dev/2021-June/048849.html) that would let the helper keep popping first. [Ehn objected](https://mail.openjdk.org/pipermail/hotspot-runtime-dev/2021-June/049018.html): "But that would be relying on implementation details of a generic queue."
 
-The fix shipped in `jdk-17+26`. Look at [the helper in JDK 27](https://github.com/openjdk/jdk/blob/815ff4dc327fe17f2433c7d115a5a503af10f3c4/src/hotspot/share/runtime/handshake.cpp#L733-L740) next to the VM thread's slot. Both leave the request in place until the work is done.
+The fix shipped in `jdk-17+26`. Like the VM thread, [the helper in JDK 27](https://github.com/openjdk/jdk/blob/815ff4dc327fe17f2433c7d115a5a503af10f3c4/src/hotspot/share/runtime/handshake.cpp#L733-L740) leaves the request in place until the work is done.
 
 ## What else does the consumer need to know?
 
@@ -154,13 +154,13 @@ public:
 };
 ```
 
-The server drops `m_` while it calls `work()`. Why can the requester safely read the result? The server locks `m_` again, clears the slot and releases the mutex when it waits for more work. The requester has to reacquire that same mutex before it can see that its request is gone. That also makes the server's writes visible to it.
+The server drops `m_` while it calls `work()`. Once the callback returns, the server locks `m_` again, clears the slot and releases the mutex when it waits for more work. The requester has to reacquire that same mutex before it can see that its request is gone. That also makes the server's writes visible to it.
 
-Notice who shares `requester_cv_`. One thread wants its request back. The others want to install theirs. A `notify_one()` could wake a new submitter and leave the owner of the completed request asleep. The server wakes them all. There's no guarantee they'll get the slot in arrival order.
+Two groups of threads wait on `requester_cv_`: the owner of the current request and callers waiting for the slot. A `notify_one()` could wake a new submitter and leave the owner of the completed request asleep. That's why the server wakes them all, even though only one can take the slot next.
 
-Before replacing [a mutex and a deque]({% post_url 2026-07-07-a-deep-dive-into-producer-consumer-queues %}), count how often a request arrives while another is outstanding. Include the one the consumer is working on. If you only count entries left in the deque, a busy server can look idle on every sample.
+The number I'd want before replacing [a mutex and a deque]({% post_url 2026-07-07-a-deep-dive-into-producer-consumer-queues %}) with a single slot is how often a request arrives while another is still being processed. Sampling the queue length won't tell you that. A busy consumer can keep the deque empty simply by taking each request as it arrives.
 
-Try it under ordinary load and in a burst. If almost every arrival finds the server idle, callers can wait and you don't owe them FIFO order, try the slot. Then check `waited_behind()` against the number of submissions. If a single stalled request can hold up unrelated work, try the socket example before you trust the average.
+In the sketch, `waited_behind()` counts submissions that found the slot occupied. I'd divide that count by the total number of submissions, once under ordinary load and again during a burst. Even a low average wouldn't help the thread waiting behind a stalled socket read.
 
 ---
 

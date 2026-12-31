@@ -4,31 +4,29 @@ date: 2026-12-23
 categories: [C++, Concurrency]
 tags: [concurrency, queue, producer-consumer, lock-free, aba, hotspot, jvm, openjdk, garbage-collection, g1]
 description: >-
-  HotSpot turned a private FIFO into a reusable C++ template, fixed a race that lost
-  whole chains of buffers, then deleted it. What changed in G1 between JDK 25 and 26?
+  OpenJDK engineers built a reusable lock-free queue in C++. Its only production user
+  was the G1 garbage collector. In JDK 26, G1 stopped needing it.
 image:
   path: /assets/img/og/a-lock-free-queue-with-one-user.png
   alt: "A Lock-Free Queue With One User"
   hero: false
 ---
 
-HotSpot's `LockFreeQueue` had one production user in OpenJDK mainline, and when that user stopped needing a queue, the whole class was deleted.
+The only production user of `LockFreeQueue` in OpenJDK's HotSpot JVM was G1, its default garbage collector.
 
-You can still find it in JDK 25, under a different name. Open [the header](https://github.com/openjdk/jdk/blob/jdk-25-ga/src/hotspot/share/utilities/nonblockingQueue.hpp#L31-L55) and there's a short example in the comments. One thread pushes an item, then immediately tries to pop it. The only other thread in the program does a push. The pop can return empty.
+In JDK 25 the class went by a different name, `NonblockingQueue`. A comment in [the header](https://github.com/openjdk/jdk/blob/jdk-25-ga/src/hotspot/share/utilities/nonblockingQueue.hpp#L31-L55) describes a curious case. One thread pushes an item, then immediately tries to pop it. The only other thread in the program does a push. The pop can return empty.
 
-That's allowed. Losing track of 35,328 card entries, which happened in a test, wasn't.
+G1 could tolerate an empty result while a push was still in progress. A different race left thousands of entries permanently out of reach.
 
 The performance numbers here come from the OpenJDK reviews and [JEP 522](https://openjdk.org/jeps/522). The C++ example is a correctness test, not a benchmark.
 
 ## The other half of a pointer store
 
-In [The Queue in a Pointer Store]({% post_url 2026-10-28-hotspot-for-cpp-programmers-the-queue-inside-a-java-pointer-store %}), we stopped just before the interesting instruction for this story. Most of that post was about saving the *old* pointer before a Java assignment like `a.field = b`. That's how G1, HotSpot's default garbage collector, keeps track of live objects while the application is running.
+An assignment like `a.field = b` can give G1 two jobs. Before the store, G1 may need to save the *old* reference so it can finish tracing live objects, as in [The Queue in a Pointer Store]({% post_url 2026-10-28-hotspot-for-cpp-programmers-the-queue-inside-a-java-pointer-store %}). After the store, the *new* reference may lead from one region of the heap into another.
 
-Now suppose `a` and `b` live in different regions of the heap. If G1 moves `b` during a collection, it'll need to find `a.field` and fix it up. Scanning the entire heap to find incoming references would defeat the point of collecting only a few regions at a time.
+If G1 moves `b` during a collection, it'll need to find `a.field` and fix it up. Scanning the entire heap to find incoming references would defeat the point of collecting only a few regions at a time.
 
 G1 divides the heap into *cards*, [512 bytes by default](https://github.com/openjdk/jdk/blob/jdk-25-ga/src/hotspot/share/gc/shared/gc_globals.hpp#L612-L615). Each has a byte in a card table. After the store, a little piece of code called the post-write barrier can mark the card containing `a.field` dirty. A background thread later scans that stretch of heap and updates the record of which cards might point into each region. That's *refinement*.
-
-How does the background thread know where to look?
 
 In [JDK 25](https://github.com/openjdk/jdk/blob/jdk-25-ga/src/hotspot/share/gc/g1/g1BarrierSet.cpp#L92-L101), the thread that dirties a card also logs the address of the card-table byte. Log the address once and you can find the card later, even in a very large table.
 
@@ -93,7 +91,7 @@ That trade shows up in G1's other log. In 2011 Tony Printezis [reported](https:/
 
 In 2017 Erik Österlund opened [JDK-8182703](https://bugs.openjdk.org/browse/JDK-8182703) with "The G1 barrier queue locks are a mess."
 
-Imagine you're working on HotSpot itself. You're holding a low-ranked mutex and you write a reference into a Java object. Once in a while that write needs a fresh buffer. Now you're trying to acquire a second lock, and [HotSpot's lock ordering rules]({% post_url 2026-12-22-your-mutex-doesnt-know-it-can-deadlock %}) apply even if you can't see the acquisition anywhere in your function.
+HotSpot code can write a reference into a Java object while holding a low-ranked mutex. When the thread needs a fresh buffer, the same assignment can take a second lock deep inside G1, violating [HotSpot's lock ordering rules]({% post_url 2026-12-22-your-mutex-doesnt-know-it-can-deadlock %}).
 
 [Österlund described the workarounds](https://mail.openjdk.org/pipermail/hotspot-gc-dev/2017-June/020018.html):
 
@@ -109,7 +107,7 @@ For dirty cards there was a reason to prefer the oldest buffer. If you clean the
 
 Barrett kept FIFO order. The [January 2020 patch](https://mail.openjdk.org/pipermail/hotspot-gc-dev/2020-January/028317.html) replaced the monitor with a FIFO private to G1 and a semaphore to wake the refinement thread. "Normal performance testing showed no significant change." A big machine showed a 3.5% average improvement in SPECjbb2015 critical-jOPS, which Barrett reported as statistically insignificant.
 
-So why go to all that trouble? Look at what disappeared from the path of a reference write: one of the last two locks that needed that special rank.
+The patch removed one of the last two locks on the reference write path that needed the special rank.
 
 ## The last buffer
 
@@ -130,11 +128,11 @@ Here's how the header's example works. Start with an empty queue. [A push has tw
 | Pops. The head is still null. Returns empty. | |
 | | Sets the head to B. Both items are now reachable. |
 
-Thread 1 has finished its push, but no consumer can reach A until thread 2 publishes the head. In a linearizable FIFO the pop would have to return an item: A was already in the queue before the pop started, and nobody else took it. [G1 explicitly allows that pop to return null](https://github.com/openjdk/jdk/blob/jdk-25-ga/src/hotspot/share/gc/g1/g1DirtyCardQueue.cpp#L135-L153). Imagine using that result as [permission for another thread to resume]({% post_url 2026-12-22-two-commits-one-day-the-queue-hotspot-added-and-the-queue-it-deleted %}#the-gap-between-popping-and-finishing).
+Thread 1 has finished its push, but no consumer can reach A until thread 2 publishes the head. In a linearizable FIFO the pop would have to return an item: A was already in the queue before the pop started, and nobody else took it. [G1 explicitly allows that pop to return null](https://github.com/openjdk/jdk/blob/jdk-25-ga/src/hotspot/share/gc/g1/g1DirtyCardQueue.cpp#L135-L153). An empty result here would be unsafe to use as [permission for another thread to resume]({% post_url 2026-12-22-two-commits-one-day-the-queue-hotspot-added-and-the-queue-it-deleted %}#the-gap-between-popping-and-finishing).
 
 ## The push that lost the list
 
-In a JDK 18 test build, [a consistency check](https://bugs.openjdk.org/browse/JDK-8273383) expected 42,569 card entries and found 7,241. Thomas Schatzl put the reproduction rate at "like 1/8000".
+In a JDK 18 test build, [a consistency check](https://bugs.openjdk.org/browse/JDK-8273383) expected 42,569 card entries and found 7,241. That left 35,328 entries unaccounted for. Thomas Schatzl put the reproduction rate at "like 1/8000".
 
 This time start with a single node X. Its `next` field contains a special end marker. Here's the shortest version of [Barrett's reconstruction](https://mail.openjdk.org/pipermail/hotspot-gc-dev/2022-January/038371.html):
 
@@ -161,7 +159,7 @@ There's a catch if you want to do this in C++. What if a writer loaded the old t
 
 The [JDK 27 post-barrier](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/gc/g1/g1BarrierSet.inline.hpp#L72-L81) can just dirty a byte. The JEP puts the x64 barrier at about 12 instructions, down from around 50, and reports 5 to 15 percent throughput gains on applications that heavily modify reference fields. The extra table costs about 2 MB per GB of heap capacity, before accounting for the buffers it replaced. The SATB log for *old* pointers is still there.
 
-Before choosing between a mutex and a library queue like `moodycamel::ConcurrentQueue`, ask what you'd lose if a hundred updates to the same address became one dirty byte. For a log of payments you'd lose 99 payments. For G1, a hundred reminders to scan the same card can become one reminder, as long as the collector sees the writes when it scans.
+A hundred writes to the same card can leave just one dirty byte. As long as the collector sees those writes when it scans the card, it doesn't need a record of each one.
 
 Cao's epoch proposal never landed. [Project Leyden tried the queue for compilation tasks](https://github.com/openjdk/leyden/commit/fa117d9ac2a31f71da13039b6456cbb9103afec7) on a separate branch. In mainline the [one production user](https://github.com/openjdk/jdk/blob/jdk-25-ga/src/hotspot/share/gc/g1/g1DirtyCardQueue.hpp#L169-L175) disappeared in [`jdk-26+17`](https://bugs.openjdk.org/browse/JDK-8342382).
 

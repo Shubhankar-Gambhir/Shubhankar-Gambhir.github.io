@@ -4,19 +4,19 @@ date: 2026-10-13
 categories: [C++, Concurrency]
 tags: [hotspot, jvm, openjdk, threads, safepoint, handshake, jit, atomics, concurrency]
 description: >-
-  The JVM starts VM, GC and compiler threads to print hello world, and keeps std::mutex,
-  std::atomic and std::thread out of everything that matters.
+  Even a Java "hello world" starts garbage collector and compiler threads. OpenJDK's
+  HotSpot JVM runs them with its own C++ threading and synchronization primitives.
 image:
   path: /assets/img/og/hotspot-for-cpp-programmers-a-million-lines-without-std-mutex.png
   alt: "HotSpot for C++ Programmers: A Million Lines, No std::mutex"
   hero: false
 ---
 
-HotSpot, the virtual machine at the core of OpenJDK, is roughly a million lines of C++, and it uses neither `std::mutex` nor `std::atomic` nor `std::thread` for anything that matters.
+OpenJDK's HotSpot JVM is roughly a million lines of C++. It implements its own mutexes, atomics and threads instead of using `std::mutex`, `std::atomic` and `std::thread`.
 
-After a few posts benchmarking [my own C++ queues]({% post_url 2026-07-07-a-deep-dive-into-producer-consumer-queues %}), I wanted to see how a real system makes the same trade-offs, and how a large open-source project actually implements them.
+After a few posts benchmarking [my own C++ queues]({% post_url 2026-07-07-a-deep-dive-into-producer-consumer-queues %}), I wanted to see which queues the HotSpot engineers had chosen and why.
 
-Inside HotSpot are about a dozen producer-consumer queues, and this series takes several of them apart. The first is a per-thread log that a Java pointer store writes to while the garbage collector is marking, and [the next post]({% post_url 2026-10-28-hotspot-for-cpp-programmers-the-queue-inside-a-java-pointer-store %}) reads it instruction by instruction. Reading any of them takes some JVM vocabulary first, but no Java: everything we read is C++.
+I found about a dozen producer-consumer queues in HotSpot. One of them is easy to miss: a Java thread can push an entry into a per-thread log just by assigning a reference to a field. [The next post]({% post_url 2026-10-28-hotspot-for-cpp-programmers-the-queue-inside-a-java-pointer-store %}) reads it instruction by instruction.
 
 All source links point at the [`jdk-27-ga`](https://github.com/openjdk/jdk/tree/jdk-27-ga) tag of OpenJDK. Where history matters, later posts will link the older tags where the old code lived.
 
@@ -24,9 +24,9 @@ All source links point at the [`jdk-27-ga`](https://github.com/openjdk/jdk/tree/
 
 HotSpot's source lives under [`src/hotspot`](https://github.com/openjdk/jdk/tree/jdk-27-ga/src/hotspot), with a little assembly per CPU beside the C++. It contains a bytecode interpreter, two just-in-time compilers, several garbage collectors, a low-overhead event recorder and profiler called Java Flight Recorder (JFR), a logging framework, and a lot of runtime plumbing. When you run `java -jar app.jar`, the `java` launcher loads `libjvm.so` and HotSpot takes it from there.
 
-It is an unusual C++ codebase, and the [HotSpot style guide](https://github.com/openjdk/jdk/blob/jdk-27-ga/doc/hotspot-style.md#c-standard-library) gives the reasons it keeps the standard library out. HotSpot does not use exceptions or the global allocator, which rules out most containers. It has its own threading, which has to cooperate with the VM in ways we will see shortly. And `<atomic>` is [banned outright](https://github.com/openjdk/jdk/blob/jdk-27-ga/doc/hotspot-style.md#atomic) because HotSpot's atomics "must have semantics which are consistent with those provided by the JDK's compilers for Java", including a "conservative" ordering that may be stronger than sequentially consistent. The C++ runtime and the Java code it compiles share one memory model, so the C++ side cannot leave the details to whichever C++ compiler built it. It also generates much of its hottest code at run time, with an in-process assembler, which means some of the code this series cares most about never exists as a C++ function you could put into Compiler Explorer.
+The [HotSpot style guide](https://github.com/openjdk/jdk/blob/jdk-27-ga/doc/hotspot-style.md#c-standard-library) explains why so much of the C++ standard library is off limits. HotSpot does not use exceptions or the global allocator, which rules out most containers. HotSpot also needs to coordinate its threads so it can pause them safely for garbage collection. `<atomic>` is [banned outright](https://github.com/openjdk/jdk/blob/jdk-27-ga/doc/hotspot-style.md#atomic) because HotSpot's atomics "must have semantics which are consistent with those provided by the JDK's compilers for Java", including a "conservative" ordering that may be stronger than sequentially consistent. The C++ runtime and the Java code it compiles share one memory model, so the C++ side cannot leave the details to whichever C++ compiler built it. It also generates much of its hottest code at run time, with an in-process assembler, which means some of that code never exists as a C++ function you could put into Compiler Explorer.
 
-The source layout you will see linked throughout:
+These directories are all under `src/hotspot/`:
 
 | Directory | What lives there |
 |---|---|
@@ -91,11 +91,11 @@ The poll only works if the thread is running code that polls. A thread blocked i
 
 HotSpot starts every method in its bytecode interpreter, which is slow but needs no warm-up. As a method runs, the VM counts invocations and loop iterations. When a counter crosses a threshold the method is queued for compilation, first by C1, a fast compiler that produces decent code and keeps profiling, and later, if the method stays hot, by C2, a slow, heavily optimizing compiler. That progression is tiered compilation. (The default thresholds include [`Tier3InvocationThreshold`](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/compiler/compiler_globals.hpp#L175) at 200 invocations for C1 and [`Tier4InvocationThreshold`](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/compiler/compiler_globals.hpp#L193) at 5000 for C2, with several other counters in play.)
 
-For this series, what matters is how compile tasks get from one thread to another. Any Java thread can produce a compile task, just by being the one that happens to cross a threshold. Dedicated compiler threads consume them. There are two queues, one per compiler ([`compileBroker.hpp`](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/compiler/compileBroker.hpp#L200)), and the consumer does not take the oldest task: it scans the whole queue and picks the method that is getting hotter fastest ([`CompilationPolicy::select_task`](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/compiler/compilationPolicy.cpp#L691)). A consumer that needs to see every element before it picks one is a strong hint about which synchronization strategy won, and [Two Commits, One Day]({% post_url 2026-12-22-two-commits-one-day-the-queue-hotspot-added-and-the-queue-it-deleted %}#what-else-does-the-consumer-need-to-know) is where we find out.
+Any Java thread can produce a compile task, just by being the one that happens to cross a threshold. Dedicated compiler threads consume them. There are two queues, one per compiler ([`compileBroker.hpp`](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/compiler/compileBroker.hpp#L200)), and the consumer does not take the oldest task: it scans the whole queue and picks the method that is getting hotter fastest ([`CompilationPolicy::select_task`](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/compiler/compilationPolicy.cpp#L691)). HotSpot holds [a lock for that scan]({% post_url 2026-12-22-two-commits-one-day-the-queue-hotspot-added-and-the-queue-it-deleted %}#what-else-does-the-consumer-need-to-know).
 
 ## HotSpot's Concurrency Toolkit
 
-The last piece of vocabulary is HotSpot's own versions of the primitives you already know.
+Where I'd use a `std::mutex` and a `std::condition_variable` together, HotSpot often uses a single `Monitor`.
 
 | HotSpot | Closest C++ equivalent |
 |---|---|

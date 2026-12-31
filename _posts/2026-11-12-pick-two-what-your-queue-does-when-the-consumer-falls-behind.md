@@ -12,9 +12,9 @@ image:
   hero: false
 ---
 
-My last queue post ended with an unbounded queue growing until the kernel killed it ([The Backlog]({% post_url 2026-09-22-the-backlog-what-falling-behind-costs-an-unbounded-queue %})). The obvious fix is to bound it, which just moves the question: once it's full, what gives?
+In [one of my queue benchmarks]({% post_url 2026-09-22-the-backlog-what-falling-behind-costs-an-unbounded-queue %}), the process reached 64.6 GB of resident memory in 38 seconds before the kernel killed it.
 
-Between 2020 and 2025, the JVM's asynchronous logger gave four answers. The first, proposed for mainline, was to make room, and it lasted ten days. The second threw away the oldest message, the third the newest, and the fourth, which shipped in JDK 25, lets whoever starts the JVM choose between dropping and making the logging thread wait.
+Putting a limit on the queue would have kept memory use down, but what should the producer do when it hits that limit? Between 2020 and 2025, OpenJDK's asynchronous logger gave four answers. The first, proposed for mainline, was to make room, and it lasted ten days. The second threw away the oldest message, the third the newest, and the fourth, which shipped in JDK 25, lets whoever starts the JVM choose between dropping and making the logging thread wait.
 
 Apart from my linked queue benchmarks, the numbers come from the HotSpot engineers who wrote and reviewed the code.
 
@@ -32,7 +32,7 @@ When Liu reposted the design against the current JDK in February 2020, he made i
 
 > It doesn't drop any message. It's because I observe that asynchronous task is so fast that it doesn't need much memory to buffer all messages in the interval.
 
-Underneath, "A mutex-protected FIFO stores all asynchronous log messages." It was a linked list behind a lock, with no limit. Once the consumer falls behind, an unbounded queue has no steady state; mine reached 64.6 GB of resident memory in 38 seconds.
+Underneath, "A mutex-protected FIFO stores all asynchronous log messages." It was a linked list behind a lock, with no limit.
 
 Liu's internal users raised the same worry ten days later, and [his update](https://mail.openjdk.org/pipermail/hotspot-runtime-dev/2020-March/038495.html) conceded it: "If writing to filesystem stalls infinitely, JVM may implode because of memory usage." The second answer was a memory quota: "It will start dropping early messages of the FIFO if it has consumed too many free memories."
 
@@ -80,7 +80,7 @@ In 2022 Liu replaced the linked list with two pre-allocated buffers that the wri
 
 In February 2024 Johan Sjölen [reported](https://mail.openjdk.org/pipermail/hotspot-dev/2024-February/084892.html) what that lock cost under heavy logging: contention "can lead the output thread to suffer from starvation, as it cannot take the mutex to swap the buffers. This in turn leads to excessive dropping of messages". He proposed "a basic producer/consumer pattern with two mutexes and a circular buffer", and a new answer to the full buffer: stall the logging thread until there's room.
 
-Liu reran the comparison on a slow debug build, twenty times with a t-test: [the ring cut dropped messages](https://mail.openjdk.org/pipermail/hotspot-dev/2024-March/085961.html) by 86.8% writing to a file and 2.9% writing to stdout. Stalling was another matter: "why do we still choose async-logging in the first place?" Holmes, who had lost the argument for a user choice in 2021, [answered](https://mail.openjdk.org/pipermail/hotspot-dev/2024-March/085964.html) on 19 March:
+Liu reran the comparison on a slow debug build, twenty times with a t-test: [the ring cut dropped messages](https://mail.openjdk.org/pipermail/hotspot-dev/2024-March/085961.html) by 86.8% writing to a file and 2.9% writing to stdout. Liu questioned the proposal to make producers wait: "why do we still choose async-logging in the first place?" Holmes, who had lost the argument for a user choice in 2021, [answered](https://mail.openjdk.org/pipermail/hotspot-dev/2024-March/085964.html) on 19 March:
 
 > when the producers do outstrip the consumer then you have to decide what is more important: the log message, or the non-blocking behaviour? That is a policy choice the programmer should be allowed to make.
 
@@ -92,7 +92,7 @@ Stall mode landed in February 2025, in jdk-25+12, as `-Xlog:async:stall`; droppi
 
 ## Writing Yours Down
 
-`std::queue` over `std::deque` behind a `std::mutex`, the queue I measured in [the first queue post]({% post_url 2026-07-07-a-deep-dive-into-producer-consumer-queues %}), already has an overload policy: grow. Here is the menu:
+`std::queue` over `std::deque` behind a `std::mutex`, the queue I measured in [the first queue post]({% post_url 2026-07-07-a-deep-dive-into-producer-consumer-queues %}), already has an overload policy: grow.
 
 | Policy | The producer sees | Who pays | In this post |
 |---|---|---|---|
@@ -111,7 +111,7 @@ Choose between the two drop policies by asking who reads the data: someone debug
 
 Reserve room for control messages, as HotSpot's [buffer code](https://github.com/openjdk/jdk/blob/815ff4dc327fe17f2433c7d115a5a503af10f3c4/src/hotspot/share/logging/logAsyncWriter.cpp#L88) does: "Always leave headroom for the flush token. Pushing a token must succeed."
 
-Wake a batching consumer on a predicate (`condition_variable::wait(lock, pred)`), not a semaphore count. And test the full path on purpose, with a buffer small enough to fill: every bug in this post was on that path.
+For a consumer that drains a whole batch, I'd use `condition_variable::wait(lock, pred)` with a predicate that checks for work. I'd also run a test with a small buffer and a slow writer. In JDK 17 development, discarded messages leaked memory and the semaphore counted wake-ups for messages the writer had already drained.
 
 Library queues supply mechanisms and leave the policy to you: moodycamel::ConcurrentQueue's `enqueue` allocates where `try_enqueue` fails, boost.lockfree splits `push` from `bounded_push`, and folly's `MPMCQueue` adds a `blockingWrite`. spdlog's async logger does name its policy: [v1.17.0](https://github.com/gabime/spdlog/blob/v1.17.0/include/spdlog/async_logger.h#L21-L27) offers `block` (the default), `overrun_oldest` and `discard_new`. It counts losses in [`overrun_counter()` and `discard_counter()`](https://github.com/gabime/spdlog/blob/v1.17.0/include/spdlog/details/thread_pool.h#L92-L95), so the log shows no gap.
 

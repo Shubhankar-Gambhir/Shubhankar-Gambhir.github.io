@@ -4,23 +4,25 @@ date: 2026-10-28
 categories: [C++, Concurrency]
 tags: [hotspot, jvm, openjdk, garbage-collection, g1, satb, write-barrier, assembly, concurrency, queue]
 description: >-
-  While G1 marks, each Java pointer store logs the old pointer to a per-thread buffer in a
-  dozen instructions, with no atomics. The SATB barrier on JDK 27.
+  During garbage collection, assigning a Java reference can push the old value into a
+  thread-local buffer. On x86-64, the fast path takes about a dozen instructions and no atomics.
 image:
   path: /assets/img/og/hotspot-for-cpp-programmers-the-queue-inside-a-java-pointer-store.png
   alt: "HotSpot for C++ Programmers: The Queue in a Pointer Store"
   hero: false
 ---
 
-A Java pointer store looks like one `mov`. While G1 is marking, it is also a push into a per-thread log, and the push takes a dozen hand-written instructions, and not one of them is atomic.
+Assigning a reference in Java can take a dozen instructions before the store itself.
 
-That log is the first producer-consumer queue of this series. To see why the collector needs it, you need one piece of garbage-collector theory: how to find live objects while the program keeps running. [The previous post]({% post_url 2026-10-13-hotspot-for-cpp-programmers-a-million-lines-without-std-mutex %}) covered the rest of the vocabulary used here: HotSpot's threads, its safepoints and its two JIT compilers. Source links point at the [`jdk-27-ga`](https://github.com/openjdk/jdk/tree/jdk-27-ga) tag of OpenJDK.
+While G1, OpenJDK's default garbage collector, is tracing live objects, it needs to keep track of references that application threads overwrite. Each thread has its own buffer for those references, so adding an entry usually takes no atomic instructions.
+
+[The HotSpot primer]({% post_url 2026-10-13-hotspot-for-cpp-programmers-a-million-lines-without-std-mutex %}) introduces the threads and just-in-time compilers in OpenJDK's Java virtual machine. Source links point at the [`jdk-27-ga`](https://github.com/openjdk/jdk/tree/jdk-27-ga) tag of OpenJDK.
 
 ## Finding Live Objects While the Program Keeps Running
 
 A garbage collector frees memory nobody can reach anymore. To find out what is reachable, it marks: starting from the roots (thread stacks, globals), it follows every pointer and flags every object it reaches. Whatever was not flagged is garbage. This is a plain graph traversal, and on a 30 GB heap it takes far too long to do with the program stopped.
 
-So modern collectors mark concurrently, on their own threads, while the mutators (the application threads) keep running and keep rewriting the very pointers the marker is following. You can already see the bug. Here is the classic version, with three objects A, B and C:
+G1 does much of that traversal while the application is running. An application thread (a *mutator*) can move a reference from an object the collector hasn't visited yet to one it's already scanned. That's what happens to the reference to C here:
 
 ![Four frames. The marker has scanned A; B is found but not yet scanned and points to C. A Java thread copies B's field into A's field, then sets B's field to null. The marker scans B and finds nothing, so C is never marked although A still points to it.](/assets/img/satb-race-light.svg){: .light w="720" h="276" }
 ![Four frames. The marker has scanned A; B is found but not yet scanned and points to C. A Java thread copies B's field into A's field, then sets B's field to null. The marker scans B and finds nothing, so C is never marked although A still points to it.](/assets/img/satb-race-dark.svg){: .dark w="720" h="276" }
@@ -34,15 +36,15 @@ Stopping the mutators would fix it, but avoiding exactly that is the reason to m
 
 A write barrier is a few instructions the JIT compiler inserts around every pointer store in Java code. It is the collector's hook into the mutator: the application never calls the GC, but every pointer store quietly runs GC code.
 
-G1, the JVM's default collector, and Shenandoah use a barrier called SATB, for *snapshot-at-the-beginning*, an idea from Taiichi Yuasa's [1990 paper on real-time collection](https://doi.org/10.1016/0164-1212(90)90084-Y). The name is the rule: every object that was reachable when marking started is treated as live for this cycle. To make that true, the barrier logs the *old* value of any pointer field before a mutator overwrites it. In the race from the last section, the store `B.field = null` first logs C, the marker later drains the log, and C is marked.
+G1 and Shenandoah use a barrier called SATB, for *snapshot-at-the-beginning*, an idea from Taiichi Yuasa's [1990 paper on real-time collection](https://doi.org/10.1016/0164-1212(90)90084-Y). Every object that was reachable when marking started is treated as live for this cycle. To make that true, the barrier logs the *old* value of any pointer field before a mutator overwrites it. In the race from the last section, the store `B.field = null` first logs C, the marker later drains the log, and C is marked.
 
-While marking is running, every pointer store in every Java thread is now also a *push into a log*, and in an object-oriented language a pointer store is one of the most common things a program does. That is a producer whose fast path has to be nearly free. Take a one-line Java method:
+If the field already contains `null`, there's nothing to log. Both paths show up in the assembly for this one assignment:
 
 ```java
 static void store(Node n, Object v) { n.ref = v; }
 ```
 
-and this is what [C2]({% post_url 2026-10-13-hotspot-for-cpp-programmers-a-million-lines-without-std-mutex %}#tiered-compilation) compiled it to on JDK 27 GA, under G1, captured with `-XX:CompileCommand=print` and the hsdis disassembler. I turned off tiered compilation and inlining so C2 compiles `store` on its own, and pinned the heap at 2 GB so compressed pointers are zero-based, which keeps a shift out of the listing (with a larger heap you will see an extra `shr $0x3` / `shl $0x3` pair). I have kept the SATB part and dropped the method frame, the null check on `n`, and the post-store barrier (which comes back in [A Lock-Free Queue With One User]({% post_url 2026-12-23-a-lock-free-queue-with-one-user %}#the-other-half-of-a-pointer-store)):
+Here's what HotSpot's optimizing compiler, [C2]({% post_url 2026-10-13-hotspot-for-cpp-programmers-a-million-lines-without-std-mutex %}#tiered-compilation), emitted on JDK 27 GA, under G1, captured with `-XX:CompileCommand=print` and the hsdis disassembler. I turned off tiered compilation and inlining so C2 compiles `store` on its own, and pinned the heap at 2 GB so compressed pointers are zero-based, which keeps a shift out of the listing (with a larger heap you will see an extra `shr $0x3` / `shl $0x3` pair). I have kept the SATB part and dropped the method frame, the null check on `n`, and the post-store barrier (which comes back in [A Lock-Free Queue With One User]({% post_url 2026-12-23-a-lock-free-queue-with-one-user %}#the-other-half-of-a-pointer-store)):
 
 ```nasm
 ; is marking running? (the common answer is no)
@@ -69,7 +71,7 @@ and this is what [C2]({% post_url 2026-10-13-hotspot-for-cpp-programmers-a-milli
         ; spill, then call G1BarrierSetRuntime::write_ref_field_pre_entry(old, thread)
 ```
 
-There is no `lock` prefix anywhere, and no fence. The log is a plain array owned by one thread, reached through `%r15`, which holds the current thread in compiled code: offsets `0x38`, `0x40` and `0x48` are the buffer, index and active fields of the thread's [`SATBMarkQueue`](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/gc/shared/satbMarkQueue.hpp#L53), declared in that order eight bytes apart. Counting the index *down* to zero is a small trick with a real payoff: "is the buffer full?" becomes a test against zero instead of a compare with a capacity loaded from somewhere. When marking is not running, which is most of the time, the whole barrier is a load, a compare and a branch that almost always goes the same way. G1 flips every thread's active flag on when concurrent marking starts and off when it ends ([`set_active_all_threads`](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/gc/g1/g1ConcurrentMark.cpp#L941)). If you are wondering how a plain load in the barrier sees that flip without a fence: it doesn't need one, because the flip only happens at a safepoint, with every Java thread stopped, and the function [asserts as much](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/gc/shared/satbMarkQueue.cpp#L181).
+There is no `lock` prefix anywhere, and no fence. The log is a plain array owned by one thread, reached through `%r15`, which holds the current thread in compiled code: offsets `0x38`, `0x40` and `0x48` are the buffer, index and active fields of the thread's [`SATBMarkQueue`](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/gc/shared/satbMarkQueue.hpp#L53), declared in that order eight bytes apart. Counting the index *down* to zero is a small trick with a real payoff: "is the buffer full?" becomes a test against zero instead of a compare with a capacity loaded from somewhere. When marking is not running, which is most of the time, the whole barrier is a load, a compare and a branch that almost always goes the same way. G1 flips every thread's active flag on when concurrent marking starts and off when it ends ([`set_active_all_threads`](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/gc/g1/g1ConcurrentMark.cpp#L941)). The barrier can read the flag without a fence because G1 changes it only at a safepoint, with every Java thread stopped, and the function [asserts as much](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/gc/shared/satbMarkQueue.cpp#L181).
 
 The emitting code is [`generate_pre_barrier_slow_path`](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/cpu/x86/gc/g1/g1BarrierSetAssembler_x86.cpp#L173), and it is worth reading for its comments, which annotate each instruction the way I have here. It is also why there is no Compiler Explorer link for this snippet: HotSpot's in-process assembler writes these instructions directly, so there is no C++ to compile. The capture program and the exact JVM flags are in the footer.
 
@@ -81,7 +83,7 @@ Synchronization only appears when the buffer fills, and with the default [`G1SAT
 ![Each Java thread writes old pointer values into its own buffer with no atomics. When the buffer is full the thread filters it and keeps writing if 60 percent or fewer entries survive; otherwise it pushes the buffer onto a shared lock-free list with one compare-and-swap and takes a fresh buffer from the allocator. GC marking threads pop buffers from the list, process them and return them to the allocator. Partly filled buffers are collected in the pause that ends marking.](/assets/img/satb-buffers-dark.svg){: .dark w="720" h="360" }
 _Only the handoffs between threads synchronize, once per buffer._
 
-Most of this series is already in that paragraph. Each thread's buffer gets away with no synchronization because only one thread ever writes it, and the handoff pays for synchronization once per buffer rather than once per pointer. The list that buffers are handed to has many producers and several consumers, and it is a *stack* rather than a queue, since marking does not care what order it sees things in. Then there is the memory-reclamation problem every lock-free stack runs into, which the same comment goes on to solve with something called [`GlobalCounter`]({% post_url 2026-10-13-hotspot-for-cpp-programmers-a-million-lines-without-std-mutex %}#hotspots-concurrency-toolkit). [A Lock-Free Queue With One User]({% post_url 2026-12-23-a-lock-free-queue-with-one-user %}#the-push-that-lost-the-list) shows how G1 uses `GlobalCounter` to prevent a buffer from being reused too soon. [Who Frees the Node?]({% post_url 2026-12-23-who-frees-the-node-a-tag-a-grace-period-and-a-hazard-pointer %}#let-the-reader-finish) looks at reclamation in more detail.
+Each thread writes to its own buffer. The threads synchronize once per buffer, when they hand it over for processing. The list that buffers are handed to has many producers and several consumers, and it is a *stack* rather than a queue, since marking does not care what order it sees things in. Then there is the memory-reclamation problem every lock-free stack runs into, which the same comment goes on to solve with something called [`GlobalCounter`]({% post_url 2026-10-13-hotspot-for-cpp-programmers-a-million-lines-without-std-mutex %}#hotspots-concurrency-toolkit). [A Lock-Free Queue With One User]({% post_url 2026-12-23-a-lock-free-queue-with-one-user %}#the-push-that-lost-the-list) shows how G1 uses `GlobalCounter` to prevent a buffer from being reused too soon. [Who Frees the Node?]({% post_url 2026-12-23-who-frees-the-node-a-tag-a-grace-period-and-a-hazard-pointer %}#let-the-reader-finish) looks at reclamation in more detail.
 
 The collectors differ here. Parallel and Serial, HotSpot's simpler collectors, mark only while the application is stopped, so they need no SATB barrier at all. ZGC, the low-latency collector, does mark concurrently, but with its own design: colored pointers, a load barrier and a store barrier, and a separate per-thread [store-barrier buffer](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/gc/z/zStoreBarrierBuffer.hpp#L41) instead of G1's SATB queue. Since [JEP 490](https://openjdk.org/jeps/490) removed ZGC's older non-generational mode in JDK 24, that store barrier is the only ZGC there is. Everything in this section describes G1 and Shenandoah.
 
@@ -107,9 +109,10 @@ The table covers both posts. The [thread cast]({% post_url 2026-10-13-hotspot-fo
 
 ## Where the Series Goes Next
 
-The rest of the series is a set of histories. Each post follows one HotSpot history through the years it changed, with the review threads, the rejected designs and the bugs left in, and draws out what a C++ developer can take from it.
-
-[Pick Two]({% post_url 2026-11-12-pick-two-what-your-queue-does-when-the-consumer-falls-behind %}) is the asynchronous logger, which between 2020 and 2025 gave four different answers to what happens to a message when its buffer is full. [Two Commits, One Day]({% post_url 2026-12-22-two-commits-one-day-the-queue-hotspot-added-and-the-queue-it-deleted %}) follows the per-thread handshake queue and the VM thread's operation queue, which one engineer reshaped in two consecutive commits on the same day in 2020: the two handshake slots grew into a queue, and the operation queue shrank to a single slot. [A Lock-Free Queue With One User]({% post_url 2026-12-23-a-lock-free-queue-with-one-user %}) follows the FIFO that carried G1's dirty-card buffers until JDK 26 removed the need for it. [Who Frees the Node?]({% post_url 2026-12-23-who-frees-the-node-a-tag-a-grace-period-and-a-hazard-pointer %}) closes the series with ZGC's mark stacks and the memory-reclamation problem every lock-free stack runs into.
+- [Pick Two]({% post_url 2026-11-12-pick-two-what-your-queue-does-when-the-consumer-falls-behind %}): what the asynchronous logger does when its buffer fills up.
+- [Two Commits, One Day]({% post_url 2026-12-22-two-commits-one-day-the-queue-hotspot-added-and-the-queue-it-deleted %}): why two handshake slots grew into a queue while the VM thread's queue shrank to one slot.
+- [A Lock-Free Queue With One User]({% post_url 2026-12-23-a-lock-free-queue-with-one-user %}): how G1 stopped needing a queue for dirty cards in JDK 26.
+- [Who Frees the Node?]({% post_url 2026-12-23-who-frees-the-node-a-tag-a-grace-period-and-a-hazard-pointer %}): when a garbage collector worker can safely free a node it popped from a shared stack.
 
 ---
 
