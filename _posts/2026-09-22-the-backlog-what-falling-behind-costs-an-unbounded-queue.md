@@ -89,7 +89,7 @@ The ring copies just as many bytes as the other queues, but it allocates its cel
 
 The exception was 16P x 16C on 16 ARM cores. On the third instance with trimming off, the ring took 1,423 ns against the deferred variant's 889. One possible explanation is that a producer was preempted after claiming a cell. Consumers can't skip that cell, even if later ones are ready. The 1,024-slot ring also trailed the deque in [Part 4's ARM table]({% post_url 2026-08-25-the-ring-that-doesnt-allocate-benchmarking-a-bounded-mpmc-queue %}#the-ring) with `int64_t`: 763 ns at 16P x 16C, against 486 for the deque.
 
-<a id="two-layers"></a>
+<span id="two-layers"></span>
 
 At 4 KB with trimming off, the deferred version was roughly 1.4 to 2.6x faster in the balanced 4P x 4C and 8P x 8C runs across the Xeon and ARM machines. With one producer feeding eight or fifteen consumers, the ratios ranged from 0.85x to 1.07x. At 16P x 16C on ARM, the difference I cared about was whether I got a result at all.
 

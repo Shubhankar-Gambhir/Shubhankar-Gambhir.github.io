@@ -229,7 +229,7 @@ At 1P x 1C, 370 ns looks good next to 577 ns, but plain `new`/`delete` took 282 
 
 On the Xeon the single pool still costs 22 percent at 1P x 15C (873 ns to 1062 ns). Sharding ranged from neutral to slower. On neither machine does this comparison isolate the effect of splitting the lock.
 
-<a id="one-suspect-left"></a>
+<span id="one-suspect-left"></span>
 
 I wanted a producer to be able to reuse a node returned by *any* consumer. So I went back to a single free list and [replaced its mutex with a compare-and-swap loop]({% post_url 2026-07-16-lock-free-is-not-free-aba-tagged-pointers-and-a-bounded-ring %}).
 

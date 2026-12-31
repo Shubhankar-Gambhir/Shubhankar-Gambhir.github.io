@@ -80,7 +80,7 @@ Re-running the Part 1 variants to get these ARM numbers cost that post one of it
 
 I do not know which run is representative. My best reading is that this particular comparison sits inside the noise floor of a setup where I control neither placement nor neighbors, so I was wrong to call this result "solid and repeatable" in the original version of Part 1. What I would still defend are the results with large margins and a mechanism behind them: fan-out favoring the split lock by 3.7x or more, the deque beating the single-lock linked list at 1P x 1C, every pool variant losing to the allocator on ARM. A 15 percent gap between two linked variants on a cloud instance is not one of those.
 
-<a id="where-that-leaves-the-pool"></a>
+<span id="where-that-leaves-the-pool"></span>
 
 I'd used an `int64_t` because I wanted to spend as little time as possible copying the payload. My prediction at the time was that this "flatters the linked variants, which hand around pointers to nodes, and penalizes the ring, which copies values into cells." I expected a larger payload to hurt the ring most.
 
