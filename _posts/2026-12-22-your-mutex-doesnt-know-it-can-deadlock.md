@@ -15,7 +15,7 @@ image:
 
 ThreadSanitizer reported a potential deadlock between two threads I'd gone out of my way to run one at a time.
 
-I was working on a talk and had a claim to check before putting it on a slide. I thought ThreadSanitizer (TSan) would miss two paths taking the same locks in opposite orders as long as they never overlapped. Here's the program that proved me wrong:
+I was working on a talk, and one slide was going to say that ThreadSanitizer (TSan) misses two paths taking the same locks in opposite orders as long as they never overlap. It was part of my case for ranking locks the way HotSpot does. Here's the program that proved me wrong:
 
 ```cpp
 #include <mutex>
@@ -32,7 +32,7 @@ int main() {
 }
 ```
 
-The first `join()` returns before the second thread even exists. Neither thread can get stuck waiting for a lock held by the other. I built it with GCC 13.4.0, `-std=c++17 -O1 -g -pthread -fsanitize=thread`, and got this (addresses and stack traces omitted):
+The first `join()` returns before the second thread even exists, so neither thread can get stuck waiting on the other. I built it with GCC 13.4.0, `-std=c++17 -O1 -g -pthread -fsanitize=thread`, and got this (addresses and stack traces omitted):
 
 ```text
 WARNING: ThreadSanitizer: lock-order-inversion (potential deadlock)
@@ -42,9 +42,11 @@ WARNING: ThreadSanitizer: lock-order-inversion (potential deadlock)
   Mutex M0 acquired here while holding mutex M1 in thread T2:
 ```
 
-Acquiring B while holding A gives TSan's deadlock detector an edge from A to B. The first thread exits, but the edge survives. When the second thread adds B to A, the graph has a cycle.
+Locking B while holding A gives TSan an edge from A to B in its lock graph, and that edge stays there after the first thread exits. When the second thread adds one from B to A, there's a cycle, and TSan reports it even though nothing ever hung.
 
-## What if the tests run in separate processes?
+So the claim had to get narrower. TSan does need to see both orders, and it needs to see them in the same process.
+
+## One order at a time
 
 I gave [the demo](https://github.com/Shubhankar-Gambhir/concurrent-data-structures-cpp/blob/1dd1b6d5f3c04410952e03f637e74829a93751de/locking/examples/abba_demo.cpp) a command-line argument so I could run either path alone. The last column uses a mutex that knows A must come before B.
 
@@ -54,19 +56,19 @@ I gave [the demo](https://github.com/Shubhankar-Gambhir/concurrent-data-structur
 | `bad` only | **Silent** | **Aborts** |
 | `good`, then `bad` | Reports a cycle | Aborts at `bad` |
 
-Suppose your integration test covers the normal path and a separate test binary exercises error recovery. One takes A then B, the other B then A. You can run both binaries every night for years without showing either process a cycle.
+Say your integration test covers the normal path, A then B, and a separate test binary exercises error recovery, B then A. You can run both every night for years and TSan will never report a cycle, because neither process contains one.
 
-On its own, B then A is a perfectly good order. I called the function `bad` because I'd already decided which order I wanted. TSan can't tell which of the two functions to change. In fact, if you swap the two `join()` lines, `good()` is the one that closes the cycle.
+On its own, B then A is a perfectly good order, and I only called the function `bad` because I'd already decided which order I wanted. TSan has no way to know that. If you swap the two `join()` lines, `good()` is the one that closes the cycle.
 
 ## How HotSpot writes the order down
 
-[HotSpot]({% post_url 2026-10-13-hotspot-for-cpp-programmers-a-million-lines-without-std-mutex %}#hotspots-concurrency-toolkit), the C++ virtual machine inside OpenJDK, assigns ranks to locks. Read three adjacent [definitions in JDK 27](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/runtime/mutexLocker.cpp#L312-L315) and you can see the order: `CompiledIC_lock`, then `VtableStubs_lock`, then `CodeCache_lock`, then `NMethodState_lock`. Each definition names the lock you may already hold. The [macro](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/runtime/mutexLocker.cpp#L192-L199) subtracts one from its rank.
+[HotSpot]({% post_url 2026-10-13-hotspot-for-cpp-programmers-a-million-lines-without-std-mutex %}#hotspots-concurrency-toolkit), the C++ virtual machine inside OpenJDK, writes the order into the code by giving its locks ranks. Three adjacent [definitions in JDK 27](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/runtime/mutexLocker.cpp#L312-L315) put `VtableStubs_lock` after `CompiledIC_lock`, then `CodeCache_lock`, then `NMethodState_lock`. Each one names the lock you may already hold, and the [macro](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/runtime/mutexLocker.cpp#L192-L199) subtracts one from that lock's rank.
 
 The comment in [`Mutex::check_rank`](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/runtime/mutex.cpp#L421-L474) explains which way you're allowed to go:
 
 > if m1 is the lowest ranked mutex that the thread holds and m2 is the mutex the thread is trying to acquire, then deadlock prevention rules require that the rank of m2 be less than the rank of m1.
 
-Follow a chain of threads waiting for locks. If every blocking acquisition obeys the rule, the ranks have to decrease at every step. You can't get back to the lock you started with. HotSpot [checks the rule in debug builds](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/runtime/mutex.hpp#L146).
+A deadlock needs a chain of threads waiting on each other's locks that loops back on itself. If every blocking acquisition obeys the rule, the rank goes down at every step of the chain, so it can't loop. HotSpot [checks the rule in debug builds](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/runtime/mutex.hpp#L146).
 
 For the demo I gave A rank 20 and B rank 10:
 
@@ -74,7 +76,7 @@ For the demo I gave A rank 20 and B rank 10:
 sync_bench::ranked_mutex a{20, "A"}, b{10, "B"};
 ```
 
-Run `bad` alone and the wrapper stops before it even tries to lock A:
+Now running `bad` alone is enough, and the wrapper stops before it even tries to lock A:
 
 ```text
 ranked_mutex: acquiring "A" (rank 20) while holding "B" (rank 10)
@@ -82,7 +84,7 @@ ranked_mutex: acquiring "A" (rank 20) while holding "B" (rank 10)
 
 ## Keeping track of what you hold
 
-HotSpot keeps a list of owned locks on its `Thread` object. [My wrapper](https://github.com/Shubhankar-Gambhir/concurrent-data-structures-cpp/blob/1dd1b6d5f3c04410952e03f637e74829a93751de/locking/ranked_mutex.hpp#L53-L119) uses a `thread_local` array with room for sixteen mutex pointers. A seventeenth acquisition aborts. Here's the checked `lock()`:
+HotSpot keeps a list of owned locks on its `Thread` object. [My wrapper](https://github.com/Shubhankar-Gambhir/concurrent-data-structures-cpp/blob/1dd1b6d5f3c04410952e03f637e74829a93751de/locking/ranked_mutex.hpp#L53-L119) uses a `thread_local` array with room for sixteen mutex pointers, and a seventeenth acquisition aborts. Here's the checked `lock()`:
 
 ```cpp
 void lock() {
@@ -101,19 +103,19 @@ void lock() {
 }
 ```
 
-Why keep the whole list? Take locks 30, 20 and 10, release 20, then release 10. The next `lock()` needs a rank less than 30. If unlocking 10 simply restored the rank it saw on entry, you'd be checking against 20, a lock you no longer hold. `unlock()` removes the pointer wherever it sits in the array.
+I could have stored one number per thread, the lowest rank it holds, but that breaks when locks are released out of order. Say you take 30, 20 and 10, release 20, then release 10. If unlocking 10 simply restored the rank it saw on entry, the next `lock()` would be checked against 20, a lock you no longer hold, when it should be checked against 30. With a list, `unlock()` removes the pointer wherever it sits.
 
-Equal ranks fail too. That's useful when you accidentally lock A twice and awkward when you need to move an item between two queues whose mutexes have the same rank.
+Equal ranks fail too, which catches you accidentally locking A twice but gets awkward when you need to move an item between two queues whose mutexes have the same rank.
 
-I made one deliberate departure from HotSpot here. Its [`try_lock()`](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/runtime/mutex.cpp#L160-L191) normally checks rank. You have to ask for `try_lock_without_rank_check()` to skip it. My `try_lock()` always skips the check because it never waits. It still records a successful acquisition. If I hold B (10) and successfully try A (20), the next blocking acquisition has to rank lower than 10, even though the last lock I took was 20.
+The one place I deliberately left HotSpot's design is `try_lock()`. [Theirs](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/runtime/mutex.cpp#L160-L191) normally checks rank, and you have to ask for `try_lock_without_rank_check()` to skip it. Mine always skips the check because it never waits, but it still records a successful acquisition. So if I hold B (10) and successfully try A (20), the next blocking acquisition has to rank lower than 10.
 
-With neither lock held on entry, `std::scoped_lock guard(b, a)` works in the tested libstdc++ 13.4.0 implementation. It can **block** on one mutex, try the other and release the first before retrying. Don't generalize that to a caller already holding a third lock, or to code that spins on `try_lock()` until it succeeds.
+That's also why `std::scoped_lock guard(b, a)` works with neither lock held on entry. The libstdc++ 13.4.0 version I tested blocks on one mutex, tries the other, and releases the first before retrying. I wouldn't stretch that to a caller already holding a third lock, or to code that spins on `try_lock()` until it succeeds.
 
-## How much did the check cost?
+## What the check costs
 
-I started with the [producer-consumer queues]({% post_url 2026-07-07-a-deep-dive-into-producer-consumer-queues %}). `MutexQueue` protects a deque with one mutex. `TwoLockQueue` has separate head and tail locks. Neither nests the locks during push or pop, so the held list starts empty even in the two-lock queue.
+I started with the [producer-consumer queues]({% post_url 2026-07-07-a-deep-dive-into-producer-consumer-queues %}), since I already had a harness for them. `MutexQueue` protects a deque with one mutex, and `TwoLockQueue` has separate head and tail locks. Neither nests locks during push or pop, so the held list starts empty even in the two-lock queue.
 
-The release build was supposed to be the easy comparison. Define `NDEBUG` and the wrapper contains only a `std::mutex`. A test checks that the two types have the same size. That also means you need to agree on `NDEBUG` across translation units that share the wrapper: the checked and release class definitions differ. Here's what GCC 13.4.0 emitted for a `std::lock_guard` around `++x` with the wrapper at `-O3 -DNDEBUG`:
+The release build was supposed to be the easy comparison. With `NDEBUG` defined the wrapper contains only a `std::mutex`, and a test checks that the two types have the same size. (The class definition depends on `NDEBUG`, so translation units that share the wrapper have to agree on it.) Here's what GCC 13.4.0 emitted for a `std::lock_guard` around `++x` with the wrapper at `-O3 -DNDEBUG`:
 
 ```nasm
 with_ranked(sync_bench::ranked_mutex&, int&):
@@ -136,11 +138,11 @@ with_ranked(sync_bench::ranked_mutex&, int&):
         call    std::__throw_system_error(int)  # what std::mutex::lock() does on failure
 ```
 
-Replace the wrapper with `std::mutex` and the instructions match at [`-O3`](https://godbolt.org/z/TP47jqbnT) and again at [`-O2`](https://godbolt.org/z/7h9Gcqabz). That's the whole lock-increment-unlock function. It doesn't tell you whether two queue implementations will run at the same speed.
+Replace the wrapper with `std::mutex` and the instructions match at [`-O3`](https://godbolt.org/z/TP47jqbnT) and again at [`-O2`](https://godbolt.org/z/7h9Gcqabz). That settles it for this one function, but the queues were another matter.
 
-With checks enabled, my first version tested a lazy-initialization guard on every lock. Removing the default initializer from `int n = 0;` let the `thread_local` list rely on static zero-initialization. The guard disappeared, and the [checked listing](https://godbolt.org/z/E5MoK7a5P) shows what remains.
+The checked build did need a fix. My first version tested a lazy-initialization guard on every lock, all because I'd written `int n = 0;` in the `thread_local` list. That storage is zero-initialized anyway, so I dropped the initializer and the guard disappeared. The [checked listing](https://godbolt.org/z/E5MoK7a5P) shows what remains.
 
-The queue tables give median nanoseconds per item. `P × C` counts producers and consumers. Release is `-O3 -DNDEBUG`, checked is `-O3` with ranks enabled, and debug is `-Og` without `NDEBUG`. To see what happens when you turn the check on, compare **Release ranked** with **Checked ranked**.
+The queue tables give median nanoseconds per item, and `P × C` counts producers and consumers. Release is `-O3 -DNDEBUG`, checked is `-O3` with ranks enabled, and debug is `-Og` without `NDEBUG`. To see what turning the check on does, compare **Release ranked** with **Checked ranked**.
 
 ### Xeon Gold 6130
 
@@ -155,11 +157,11 @@ The queue tables give median nanoseconds per item. `P × C` counts producers and
 | TwoLock | 16 × 16 | 1292 | 1232 | 1215 | 1322 | 1235 |
 | TwoLock | 15 × 1 | 1309 | 1155 | 1182 | 1269 | 1187 |
 
-At 1 × 1 the release wrapper apparently saved `MutexQueue` 31 ns per item. Then I ran five more rounds, alternating configurations. The median of those five medians was 220.36 ns for plain and 338.73 ns for ranked. The wrapper now appeared to **cost** 118 ns, with the check still compiled out.
+The first row doesn't make sense. At 1 × 1 the release wrapper is 31 ns per item faster than the `std::mutex` it wraps. So I ran five more rounds, alternating configurations, and the median of those five medians was 220.36 ns for plain and 338.73 ns for ranked. Now the wrapper appeared to cost 118 ns, with the check still compiled out, and the ranked medians alone ranged from 271 to 411 ns.
 
 ### Neoverse-N1
 
-I ran the same sweep on two rented 16-core instances. Each cell gives **first / second** in ns per item. At 16 × 16, 32 threads share 16 cores.
+I ran the same sweep on two rented 16-core instances, so each cell gives **first / second** in ns per item. At 16 × 16, that's 32 threads sharing 16 cores.
 
 | Queue | P × C | Release plain | Release ranked | Checked ranked | Debug plain | Debug ranked |
 |---|---|---:|---:|---:|---:|---:|
@@ -172,13 +174,13 @@ I ran the same sweep on two rented 16-core instances. Each cell gives **first / 
 | TwoLock | 16 × 16 | 635 / 691 | 617 / 616 | 651 / 607 | 673 / 685 | 619 / 634 |
 | TwoLock | 15 × 1 | 426 / 482 | 406 / 428 | 449 / 401 | 462 / 462 | 447 / 421 |
 
-Take `TwoLockQueue` at 4 × 4. The checked wrapper beat plain `std::mutex` on both machines. Now compare the two *ranked* columns at `-O3`. On the first machine, turning the checks on took the time per item from 400 to 386 ns. On the second it went from 436 to 439 ns.
+These were no easier to read. In `TwoLockQueue` at 4 × 4, the checked wrapper beat plain `std::mutex` on both machines. Between the two ranked columns at `-O3`, turning the checks on took it from 400 to 386 ns on the first machine and from 436 to 439 ns on the second.
 
-That difference changed sign in **seven of the eight** workloads. At 15 × 1 in `MutexQueue`, the checks appeared to cost 21 ns per item on one machine and save 22 ns on the other. [I've seen a reversal between rented instances before]({% post_url 2026-08-25-the-ring-that-doesnt-allocate-benchmarking-a-bounded-mpmc-queue %}). These runs don't tell me why it happened, or how much time the rank check itself takes.
+That difference changed sign in seven of the eight workloads. In `MutexQueue` at 15 × 1, the checks appeared to cost 21 ns on one machine and save 22 ns on the other. [I've seen a reversal between rented instances before]({% post_url 2026-08-25-the-ring-that-doesnt-allocate-benchmarking-a-bounded-mpmc-queue %}), and I don't know what caused this one either. Whatever the rank check costs, it gets lost in the noise of these queues.
 
-### Take the queue away
+### Without the queue
 
-I timed one thread locking a mutex, incrementing a counter and unlocking. In the nested case it holds an outer mutex for the entire timed loop, so each acquisition has one rank to compare against. Here are nanoseconds per inner lock/unlock pair on the Xeon:
+To get at the check itself, I timed one thread locking a mutex, incrementing a counter and unlocking. In the nested case it holds an outer mutex for the entire timed loop, so each acquisition has one rank to compare against. Here are nanoseconds per inner lock/unlock pair on the Xeon:
 
 | Build | Plain | Ranked | Plain, nested | Ranked, nested |
 |---|---:|---:|---:|---:|
@@ -186,17 +188,17 @@ I timed one thread locking a mutex, incrementing a counter and unlocking. In the
 | Checked | 25.35 | 30.64 | 25.36 | 29.18 |
 | Debug | 29.16 | 34.01 | 29.16 | 34.92 |
 
-In the checked `-O3` build, the wrapper took 5.29 ns more per pair than `std::mutex` with nothing held, and 3.82 ns more with one lock held. That includes recording the acquisition and removing it on unlock. I wouldn't infer that scanning a longer list is cheaper. Those are two different loops, and neither tells you what a contended queue will do.
+This time the release columns agree to within 0.01 ns, as you'd hope for identical instructions. In the checked `-O3` build, the wrapper took 5.29 ns more per pair than `std::mutex` with nothing held, and 3.82 ns more with one lock held, including recording the acquisition and removing it on unlock. The lower nested number doesn't mean a longer list is cheaper to scan, since those are two different loops. It's also one thread with no contention, so a busy queue may behave differently.
 
-## Who supplies the missing edge?
+## Lockdep, Abseil and Clang
 
-Linux [lockdep](https://github.com/torvalds/linux/blob/v6.12/Documentation/locking/lockdep-design.rst) tracks dependencies between lock classes across the running kernel. Two paths can run hours apart. Abseil's [`absl::Mutex`](https://github.com/abseil/abseil-cpp/blob/20260107.1/absl/synchronization/mutex.h#L1293-L1307) can likewise report a cycle in a debug build using its own graph. Both learn from acquisitions that actually happened.
+Linux [lockdep](https://github.com/torvalds/linux/blob/v6.12/Documentation/locking/lockdep-design.rst) tracks dependencies between lock classes across the whole running kernel, so the two paths can run hours apart. Abseil's [`absl::Mutex`](https://github.com/abseil/abseil-cpp/blob/20260107.1/absl/synchronization/mutex.h#L1293-L1307) can report a cycle in a debug build using its own graph. Like TSan, both learn only from acquisitions that actually happened.
 
-With [Clang 20.1.0's thread safety analysis](https://releases.llvm.org/20.1.0/tools/clang/docs/ThreadSafetyAnalysis.html#acquired-before-acquired-after), you can declare an order using `ACQUIRED_AFTER` on annotated members and catch an inversion without executing it. The ordering support is experimental, under `-Wthread-safety-beta`.
+[Clang 20.1.0's thread safety analysis](https://releases.llvm.org/20.1.0/tools/clang/docs/ThreadSafetyAnalysis.html#acquired-before-acquired-after) doesn't need to run anything. You declare an order using `ACQUIRED_AFTER` on annotated members, and it can catch an inversion at compile time. The ordering support is experimental, under `-Wthread-safety-beta`.
 
-Go back to the error recovery test. The rank check still needs you to make the error happen. What it saves you is arranging for the normal path to run in the same process.
+With a rank check you still have to make the error recovery path run, but the normal path doesn't have to run in the same process. That's a smaller claim than the one I'd planned for the slide, and this one I can back up.
 
-One more place a lock gets taken is easy to miss. Pass a `std::unique_lock<ranked_mutex>` to `std::condition_variable_any::wait` and it unlocks the mutex, then locks it again before returning. If you went to sleep holding two locks, which one did you let go of? The answer determines whether you can take it back.
+There's one more place a lock gets taken, and it's easy to miss. When you wait on a `std::condition_variable_any` with a `std::unique_lock<ranked_mutex>`, `wait` unlocks the mutex and locks it again before returning. If you went to sleep holding two locks, that second acquisition can be in the wrong order, depending on which one you waited with.
 
 ---
 
