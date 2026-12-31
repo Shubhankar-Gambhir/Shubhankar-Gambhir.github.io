@@ -212,4 +212,4 @@ Queues: one process per configuration, 1M eight-byte items per producer, one war
 
 **Previously:** [Two Commits, One Day: The Queue HotSpot Added and the Queue It Deleted]({% post_url 2026-12-22-two-commits-one-day-the-queue-hotspot-added-and-the-queue-it-deleted %})
 
-**Next:** What happens to the lock order when a thread waits on a condition variable? (coming soon)
+**Next:** [You Took the Locks in the Right Order. Then You Called wait()]({% post_url 2026-12-31-you-took-the-locks-in-the-right-order-then-you-called-wait %})
