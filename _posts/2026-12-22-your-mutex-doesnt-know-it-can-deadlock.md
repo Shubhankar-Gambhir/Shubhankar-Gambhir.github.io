@@ -5,8 +5,8 @@ categories: [C++, Concurrency]
 tags: [concurrency, mutex, deadlock, lock-ordering, threadsanitizer, hotspot, lockdep, debugging, benchmarks, arm]
 description: >-
   ThreadSanitizer caught a lock-order inversion in two threads that never ran together.
-  A HotSpot-style rank check caught it with just one thread. What each detector needs to
-  see, and what the rank check costs on a Xeon.
+  I borrowed the lock-ranking scheme from OpenJDK's HotSpot JVM and caught the same
+  mistake with just one thread.
 image:
   path: /assets/img/og/your-mutex-doesnt-know-it-can-deadlock.png
   alt: "Your Mutex Doesn't Know It Can Deadlock"
@@ -15,7 +15,7 @@ image:
 
 ThreadSanitizer reported a potential deadlock between two threads I'd gone out of my way to run one at a time.
 
-I was working on a talk, and one slide was going to say that ThreadSanitizer (TSan) misses two paths taking the same locks in opposite orders as long as they never overlap. It was part of my case for ranking locks the way HotSpot does. Here's the program that proved me wrong:
+While preparing a talk on lock ordering, I wanted to show why OpenJDK's HotSpot JVM assigns ranks to its mutexes. I was convinced that ThreadSanitizer (TSan) would miss two threads taking the same locks in opposite orders if they never ran concurrently. So I wrote a small program to check.
 
 ```cpp
 #include <mutex>
@@ -44,11 +44,9 @@ WARNING: ThreadSanitizer: lock-order-inversion (potential deadlock)
 
 Locking B while holding A gives TSan an edge from A to B in its lock graph, and that edge stays there after the first thread exits. When the second thread adds one from B to A, there's a cycle, and TSan reports it even though nothing ever hung.
 
-So the claim had to get narrower. TSan does need to see both orders, and it needs to see them in the same process.
-
 ## One order at a time
 
-I gave [the demo](https://github.com/Shubhankar-Gambhir/concurrent-data-structures-cpp/blob/1dd1b6d5f3c04410952e03f637e74829a93751de/locking/examples/abba_demo.cpp) a command-line argument so I could run either path alone. The last column uses a mutex that knows A must come before B.
+I gave [the demo](https://github.com/Shubhankar-Gambhir/concurrent-data-structures-cpp/blob/1dd1b6d5f3c04410952e03f637e74829a93751de/locking/examples/abba_demo.cpp) a command-line argument that lets me run either path alone. The last column uses a mutex that knows A must come before B.
 
 | Paths run in one process | TSan with `std::mutex` | Checked `ranked_mutex` |
 |---|---|---|
@@ -56,13 +54,13 @@ I gave [the demo](https://github.com/Shubhankar-Gambhir/concurrent-data-structur
 | `bad` only | **Silent** | **Aborts** |
 | `good`, then `bad` | Reports a cycle | Aborts at `bad` |
 
-Say your integration test covers the normal path, A then B, and a separate test binary exercises error recovery, B then A. You can run both every night for years and TSan will never report a cycle, because neither process contains one.
+Say your integration test covers the normal path, A then B, and a separate test binary exercises error recovery, B then A. You can run both every night for years and TSan will never report a cycle, because neither process sees both orders.
 
 On its own, B then A is a perfectly good order, and I only called the function `bad` because I'd already decided which order I wanted. TSan has no way to know that. If you swap the two `join()` lines, `good()` is the one that closes the cycle.
 
 ## How HotSpot writes the order down
 
-[HotSpot]({% post_url 2026-10-13-hotspot-for-cpp-programmers-a-million-lines-without-std-mutex %}#hotspots-concurrency-toolkit), the C++ virtual machine inside OpenJDK, writes the order into the code by giving its locks ranks. Three adjacent [definitions in JDK 27](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/runtime/mutexLocker.cpp#L312-L315) put `VtableStubs_lock` after `CompiledIC_lock`, then `CodeCache_lock`, then `NMethodState_lock`. Each one names the lock you may already hold, and the [macro](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/runtime/mutexLocker.cpp#L192-L199) subtracts one from that lock's rank.
+[HotSpot]({% post_url 2026-10-13-hotspot-for-cpp-programmers-a-million-lines-without-std-mutex %}#hotspots-concurrency-toolkit) defines the order right where it creates the locks. Three adjacent [definitions in JDK 27](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/runtime/mutexLocker.cpp#L312-L315) put `VtableStubs_lock` after `CompiledIC_lock`, then `CodeCache_lock`, then `NMethodState_lock`. Each one names the lock you may already hold, and the [macro](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/runtime/mutexLocker.cpp#L192-L199) subtracts one from that lock's rank.
 
 The comment in [`Mutex::check_rank`](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/runtime/mutex.cpp#L421-L474) explains which way you're allowed to go:
 
@@ -107,7 +105,7 @@ I could have stored one number per thread, the lowest rank it holds, but that br
 
 Equal ranks fail too, which catches you accidentally locking A twice but gets awkward when you need to move an item between two queues whose mutexes have the same rank.
 
-The one place I deliberately left HotSpot's design is `try_lock()`. [Theirs](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/runtime/mutex.cpp#L160-L191) normally checks rank, and you have to ask for `try_lock_without_rank_check()` to skip it. Mine always skips the check because it never waits, but it still records a successful acquisition. So if I hold B (10) and successfully try A (20), the next blocking acquisition has to rank lower than 10.
+I handled `try_lock()` differently. [HotSpot's `try_lock()`](https://github.com/openjdk/jdk/blob/jdk-27-ga/src/hotspot/share/runtime/mutex.cpp#L160-L191) normally checks rank, and you have to ask for `try_lock_without_rank_check()` to skip it. Mine always skips the check because it never waits, but it still records a successful acquisition. So if I hold B (10) and successfully try A (20), the next blocking acquisition has to rank lower than 10.
 
 That's also why `std::scoped_lock guard(b, a)` works with neither lock held on entry. The libstdc++ 13.4.0 version I tested blocks on one mutex, tries the other, and releases the first before retrying. I wouldn't stretch that to a caller already holding a third lock, or to code that spins on `try_lock()` until it succeeds.
 
@@ -138,7 +136,7 @@ with_ranked(sync_bench::ranked_mutex&, int&):
         call    std::__throw_system_error(int)  # what std::mutex::lock() does on failure
 ```
 
-Replace the wrapper with `std::mutex` and the instructions match at [`-O3`](https://godbolt.org/z/TP47jqbnT) and again at [`-O2`](https://godbolt.org/z/7h9Gcqabz). That settles it for this one function, but the queues were another matter.
+Replace the wrapper with `std::mutex` and the instructions match at [`-O3`](https://godbolt.org/z/TP47jqbnT) and again at [`-O2`](https://godbolt.org/z/7h9Gcqabz). I compared just the lock, increment and unlock here, not the whole queue.
 
 The checked build did need a fix. My first version tested a lazy-initialization guard on every lock, all because I'd written `int n = 0;` in the `thread_local` list. That storage is zero-initialized anyway, so I dropped the initializer and the guard disappeared. The [checked listing](https://godbolt.org/z/E5MoK7a5P) shows what remains.
 
@@ -174,7 +172,7 @@ I ran the same sweep on two rented 16-core instances, so each cell gives **first
 | TwoLock | 16 × 16 | 635 / 691 | 617 / 616 | 651 / 607 | 673 / 685 | 619 / 634 |
 | TwoLock | 15 × 1 | 426 / 482 | 406 / 428 | 449 / 401 | 462 / 462 | 447 / 421 |
 
-These were no easier to read. In `TwoLockQueue` at 4 × 4, the checked wrapper beat plain `std::mutex` on both machines. Between the two ranked columns at `-O3`, turning the checks on took it from 400 to 386 ns on the first machine and from 436 to 439 ns on the second.
+In `TwoLockQueue` at 4 × 4, the checked wrapper beat plain `std::mutex` on both machines. With the wrapper in both `-O3` builds, turning on the checks took the time per item from 400 to 386 ns on the first machine and from 436 to 439 ns on the second.
 
 That difference changed sign in seven of the eight workloads. In `MutexQueue` at 15 × 1, the checks appeared to cost 21 ns on one machine and save 22 ns on the other. [I've seen a reversal between rented instances before]({% post_url 2026-08-25-the-ring-that-doesnt-allocate-benchmarking-a-bounded-mpmc-queue %}), and I don't know what caused this one either. Whatever the rank check costs, it gets lost in the noise of these queues.
 
@@ -196,9 +194,9 @@ Linux [lockdep](https://github.com/torvalds/linux/blob/v6.12/Documentation/locki
 
 [Clang 20.1.0's thread safety analysis](https://releases.llvm.org/20.1.0/tools/clang/docs/ThreadSafetyAnalysis.html#acquired-before-acquired-after) doesn't need to run anything. You declare an order using `ACQUIRED_AFTER` on annotated members, and it can catch an inversion at compile time. The ordering support is experimental, under `-Wthread-safety-beta`.
 
-With a rank check you still have to make the error recovery path run, but the normal path doesn't have to run in the same process. That's a smaller claim than the one I'd planned for the slide, and this one I can back up.
+With a rank check you still have to make the error recovery path run, but the normal path doesn't have to run in the same process.
 
-There's one more place a lock gets taken, and it's easy to miss. When you wait on a `std::condition_variable_any` with a `std::unique_lock<ranked_mutex>`, `wait` unlocks the mutex and locks it again before returning. If you went to sleep holding two locks, that second acquisition can be in the wrong order, depending on which one you waited with.
+You can even get the order wrong after locking A and B correctly. If you pass a `std::unique_lock<ranked_mutex>` for A to `std::condition_variable_any::wait`, it releases A while you still hold B. Before `wait` can return, it has to take A again. You're now taking A while holding B, just as in `bad()`.
 
 ---
 
