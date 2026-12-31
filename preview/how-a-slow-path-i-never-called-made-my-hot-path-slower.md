@@ -4,8 +4,8 @@ date: 2026-12-31
 categories: [C++, Performance]
 # tags: [std-variant, std-visit, llvm, clang, libcxx, libstdcxx, dispatch]
 description: >-
-  I changed a loop in one alternative of a std::variant. Visiting the other one
-  went from 0.72 to 2.54 ns on Clang 23.1.6 with libc++. The slow path never ran.
+  Changing an unused alternative made std::visit 3.5× slower with libc++. With
+  the same Clang 23.1.6 compiler, libstdc++ kept the fast path inlined.
 # Unlisted preview. On publication, restore tags, replace both previews' mutual
 # link tags with post_url tags, and register the dated post in _data/series.yml.
 layout: post
@@ -14,7 +14,7 @@ sitemap: false
 noindex: true
 ---
 
-I changed a loop from 23 iterations to 24 and my benchmark went from 0.72 ns per call to 2.54 ns.
+I changed a loop from 23 iterations to 24 and my `std::visit` benchmark went from 0.72 to 2.54 ns per call with libc++, but stayed at 0.96 ns with libstdc++.
 
 The benchmark never executes that loop.
 
@@ -34,7 +34,7 @@ struct SlowPath {
 using Op = std::variant<FastPath, SlowPath>;
 ```
 
-I compiled the same file twice, once with `-DSTEPS=23` and once with `-DSTEPS=24`. Here's the loop I actually timed:
+I compiled this twice, with `-DSTEPS=23` and `-DSTEPS=24`. In both runs every `Op` held a `FastPath`. Here's the loop I timed:
 
 ```cpp
 using Batch = std::array<Op, 256>;
@@ -47,11 +47,11 @@ unsigned run(const Batch& ops, unsigned n, unsigned x) {
 }
 ```
 
-The program takes a command-line argument. With `hot`, all 256 entries hold `FastPath`. I used `slow` in a separate process to check the arithmetic once.
+An array of 256 variants is a roundabout way to add one to an integer. But if I just put `Op op = FastPath{};` next to the loop and visited `op` every time, the compiler could replace the whole loop with `return x + n`.
 
-If I'd put `Op op = FastPath{};` next to the loop and visited `op` every time, the compiler could have replaced the loop with `return x + n`. Instead, I filled the array in `main` and passed it to a `noinline` function. Both binaries load the variant index on every iteration.
+Here `main` chooses the alternative at runtime. I kept `run` out of line and checked that both binaries load the active index on every iteration. The command-line argument was `hot` for every timed run. I used `slow` in a separate process to check the arithmetic once.
 
-Starting at 1,234,567, a million warmup visits and 100 million timed visits should leave me with 102,234,567. Both binaries did.
+I started `x` at 1,234,567. After a million warmup visits and 100 million timed visits, both builds returned 102,234,567.
 
 | Clang 23.1.6 on a Xeon Gold 6130 | `-O3` | `-O2` |
 |---|---:|---:|
@@ -62,21 +62,23 @@ Starting at 1,234,567, a million warmup visits and 100 million timed visits shou
 
 *Nanoseconds per visit, median of seven runs. Same compiler in all four rows.*
 
-Each visit consumes the previous visit's result. I'm measuring a chain of dependent operations here. If you visit independent objects, the processor may be able to overlap more of the work.
+The 3.5× slowdown is within libc++, on a chain of visits where each call needs the previous result. Independent inputs may let the processor overlap more work.
 
 ## Why 23 and 24?
 
-In [Part 8]({% link preview/clang-23-fixed-std-visit-up-to-ten-types.md %}) I had a variant with three alternatives. One did enough work to stop LLVM from inlining the other two at the call site. I wanted a smaller example where I could cross the same limit by changing a single number.
+In [Part 8]({% link preview/clang-23-fixed-std-visit-up-to-ten-types.md %}), one large alternative stopped LLVM from inlining either of the two small ones into the caller. I picked the loop here so I could cross the same boundary by changing a single number.
 
-For this visit, [libc++ 23.1.6](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.6/libcxx/include/variant#L513-L515) builds a table of two function pointers. The variant's index tells it which function to call. Each function knows the type of its alternative, so the compiler can inline `FastPath::operator()` into the first function and `SlowPath::operator()` into the second. I'll call those two functions the dispatchers.
+With libc++, Clang 23.1.6 inlined `x + 1` in both builds. At 23 steps it ended up in my loop. At 24 it ended up in a library function that my loop called.
 
-There's still an indirect call from `run` to a dispatcher. LLVM's [JumpTableToSwitch](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.6/llvm/lib/Transforms/Scalar/JumpTableToSwitch.cpp#L29-L42) pass can turn that call into a `switch` with a direct call in each case. That gives the compiler a chance to inline the dispatchers into `run`.
+[libc++ 23.1.6](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.6/libcxx/include/variant#L513-L515) builds a table of function pointers for this visit. The first entry points to a function that always calls `FastPath::operator()`. The second points to one that always calls `SlowPath::operator()`. I'll call these functions the dispatchers.
 
-The pass [checks the size of each dispatcher](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.6/llvm/lib/Transforms/Scalar/JumpTableToSwitch.cpp#L92-L105) when it runs. If any one of them exceeds 50 instructions in LLVM's intermediate representation (IR), it skips the whole table.
+The compiler can inline the increment into the first dispatcher without knowing which alternative `ops[i & 255]` holds. At that point `run` still calls the dispatcher through a function pointer.
 
-During the [original review](https://github.com/llvm/llvm-project/pull/77709#issuecomment-1930702851), Nikita Popov asked whether inlining several large functions into a switch could leave you worse off. Alexander Shaposhnikov added the size check and [shared measurements from a build](https://github.com/llvm/llvm-project/pull/77709#issuecomment-1931167272) where the pass fired about 10,000 times. In 80% of those cases the largest function in the table had fewer than 25 IR instructions. In 90% it had fewer than 37. The [TODO for a better cost model](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.6/llvm/lib/Transforms/Scalar/JumpTableToSwitch.cpp#L35-L37) is still there in LLVM 23.1.6.
+LLVM's [JumpTableToSwitch](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.6/llvm/lib/Transforms/Scalar/JumpTableToSwitch.cpp#L29-L42) pass can give the inliner another chance. It turns the indirect call into a `switch` on the active index. Case zero calls the first dispatcher directly. If that call inlines, the increment ends up right in the loop.
 
-I disabled JumpTableToSwitch and compiled with `-S -emit-llvm` so I could see both dispatchers in the final IR. Clang 23.1.6 had inlined `operator()` into each dispatcher and completely unrolled the slow loop. Each `x -= x >> 4` gave me one shift and one subtraction. The slow dispatcher also had two loads to get at the captured `x` and a return.
+Before it does any of this, the pass [looks at every function in the table](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.6/llvm/lib/Transforms/Scalar/JumpTableToSwitch.cpp#L92-L105). One function over 50 instructions in LLVM's intermediate representation (IR) is enough to rule out the switch.
+
+I disabled JumpTableToSwitch and compiled with `-S -emit-llvm` so I could see the dispatchers separately. The fast one had four instructions: two loads to get at the captured `x`, the increment and a return. In the slow one, Clang 23.1.6 had completely unrolled the loop. Each copy of `x -= x >> 4` contributed one shift and one subtraction.
 
 | Instructions in the slow dispatcher | 23 steps | 24 steps |
 |---|---:|---:|
@@ -85,17 +87,50 @@ I disabled JumpTableToSwitch and compiled with `-S -emit-llvm` so I could see bo
 | Return | 1 | 1 |
 | **Total** | **49** | **51** |
 
-The fast dispatcher was four instructions in both builds. But the final IR doesn't tell me exactly what JumpTableToSwitch saw earlier in the optimizer. To check, I turned the pass back on and varied its function-size limit one instruction at a time.
+I couldn't tell from the final IR alone whether those were the sizes JumpTableToSwitch saw earlier in the optimizer. So I enabled the pass again and varied the limit one instruction at a time.
 
-At a limit of 48, the 23-step version still called through the table. At 49, it inlined. The 24-step version kept the indirect call at the default of 50 and inlined at 51. Both cutoffs matched the counts above. If you try this on another compiler, check whether it unrolled the loop. A shift inside a loop counts once, however often it executes.
+At 48, the 23-step build called through the table. At 49, the increment appeared in `run`. The 24-step build still had an indirect call at 50 and lost it at 51.
 
-With 24 steps, [raising the limit to 51][ce-limit] (`-mllvm -jump-table-to-switch-function-size-threshold=51`) brought the time back to **0.718 ns** at `-O3`. I also tried disabling the pass entirely with `-mllvm -enable-jump-table-to-switch=false`. Even the 23-step version then took **2.540 ns**.
+I could now swap the timings without touching the C++. In the 24-step build, [raising the limit to 51][ce-limit] with `-mllvm -jump-table-to-switch-function-size-threshold=51` brought the time down to **0.718 ns** at `-O3`. Disabling the pass with `-mllvm -enable-jump-table-to-switch=false` took the 23-step version up to **2.540 ns**.
 
-[libstdc++ 15.2.0](https://gcc.gnu.org/git/?p=gcc.git;a=blob;f=libstdc%2B%2B-v3/include/std/variant;hb=releases/gcc-15.2.0#l1844) already has a `switch` in the header for a single variant with up to eleven alternatives. In the [same 24-step example with both libraries][ce-library], only the libc++ version needs LLVM to reconstruct the switch.
+If you try this on another compiler, check the unrolling first. Leave the loop intact and there's only one shift and one subtraction to count, however many times they execute.
 
-## The extra ten instructions
+### Why check the largest function?
 
-With 23 steps, these are all eight instructions on the hot path of `run` at `-O3`. The first time through, execution jumps straight to `.LBB0_2`.
+In the [original review](https://github.com/llvm/llvm-project/pull/77709#issuecomment-1930702851), Nikita Popov pointed out that you could end up inlining several large functions into one even larger function with a switch, with little opportunity to simplify it. Alexander Shaposhnikov added the size check and [reported results from a build](https://github.com/llvm/llvm-project/pull/77709#issuecomment-1931167272) where the pass fired about 10,000 times. The largest function in the table had fewer than 25 IR instructions in 80% of those cases and fewer than 37 in 90%. LLVM 23.1.6 still has a [TODO for a better cost model](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.6/llvm/lib/Transforms/Scalar/JumpTableToSwitch.cpp#L35-L37).
+
+## What libstdc++ emits for the same visitor
+
+[libstdc++ 15.2.0](https://gcc.gnu.org/git/?p=gcc.git;a=blob;f=libstdc%2B%2B-v3/include/std/variant;hb=releases/gcc-15.2.0#l1844) already has the `switch` in `<variant>` for a single variant with up to eleven alternatives. With only two cases here, Clang 23.1.6 reduced it to a byte comparison and a branch. I got the same seven instructions on the fast path with 23 and 24 steps:
+
+```nasm
+.LBB0_2:
+    movzbl  %cl, %edx              ; i & 255
+    cmpb    $0, 1(%rdi,%rdx,2)     ; is the active index zero?
+    jne     .LBB0_4                ; nonzero: take the slow path
+    incl    %eax                   ; x + 1
+    incl    %ecx                   ; ++i
+    cmpl    %ecx, %esi             ; compare n with i
+    jne     .LBB0_2                ; visit the next element
+```
+
+[Compare both libraries on Compiler Explorer][ce-library] (Clang 23.1.0, `-O3`, 24 steps).
+
+I reran both libraries with JumpTableToSwitch enabled and disabled. Here's the [direct comparison]({% link assets/benchmarks/dispatch-switch/timings.csv %}) at `-O3`:
+
+| Steps in `SlowPath` | libc++ | libc++, pass off | libstdc++ | libstdc++, pass off |
+|---:|---:|---:|---:|---:|
+| 23 | 0.719 | 2.538 | 0.958 | 0.958 |
+| 24 | 2.542 | 2.538 | 0.962 | 0.962 |
+
+*Median ns per visit, seven new runs per build.*
+
+Turning the pass off made the 23-step libc++ build as slow as the 24-step one. With libstdc++, disabling the pass produced byte-for-byte identical executables at each step count. The header had already done the work.
+
+## The extra ten instructions in libc++
+{: #the-extra-ten-instructions }
+
+With libc++ and 23 steps, `x` stays in `%edx` from one visit to the next. Execution enters the loop at `.LBB0_2`, near the bottom of this listing. Every index is zero, so the last `je` jumps straight to `incl %edx`.
 
 ```nasm
 .LBB0_5:
@@ -110,7 +145,7 @@ With 23 steps, these are all eight instructions on the hot path of `run` at `-O3
     je      .LBB0_5                ; go straight to the increment
 ```
 
-With 24 steps, Clang 23.1.6 spills `x` to the stack before calling through the table. The loop starts with `%r12` pointing to the table, `%r13` to the lambda and `%r15` to the visitor wrapper.
+In the 24-step build, `x` arrives in `%eax`. The first instruction saves it on the stack. The dispatcher at the bottom of the listing needs two loads to get it back. Here `%r12` points to the table, `%r13` to the lambda and `%r15` to the visitor wrapper.
 
 ```nasm
 .LBB0_2:
@@ -136,9 +171,9 @@ With 24 steps, Clang 23.1.6 spills `x` to the stack before calling through the t
     retq                           ; return to the loop
 ```
 
-*Both listings are from my local Clang 23.1.6 build. [Compare 23 and 24 steps in Compiler Explorer][ce-steps] with Clang 23.1.0. Look for `run`.*
+*All listings are from local Clang 23.1.6 builds. [Compare 23 and 24 steps in Compiler Explorer][ce-steps] with Clang 23.1.0. Look for `run`.*
 
-I counted thirteen instructions in the loop and five in the dispatcher. I ran `perf stat` to check that count and see how often the processor mispredicted a call that always went to the same address.
+I counted eight instructions per visit in the first loop. In the second I got thirteen in `run` and another five in the dispatcher. I ran `perf stat` to check the counts and see how often the processor mispredicted an indirect call that went to the same address 101 million times.
 
 | `perf stat`, `-O3` with libc++ | 23 steps | 24 steps |
 |---|---:|---:|
@@ -148,19 +183,25 @@ I counted thirteen instructions in the loop and five in the dispatcher. I ran `p
 | Near calls retired, total | 4,203 | 101,004,207 |
 | Near calls mispredicted, total | 41 | 42 |
 
-The counters include startup and warmup. The last two rows count both direct and indirect calls across the whole process, so I can't tell you which calls the processor got wrong. But 42 mispredicted calls in the entire run can't explain another 3.8 cycles on every visit. Even when the processor predicts the target correctly, the dispatcher still has to read `x` back before it can increment it.
+The [libstdc++ rerun]({% link assets/benchmarks/dispatch-switch/perf.csv %}) measured **seven instructions and two cycles** per visit at both step counts. At 23 steps that was one fewer instruction than libc++ but half a cycle more. Counting instructions alone would have put the libraries in the wrong order.
+
+The near-call counters include direct and indirect calls across the whole process, including startup and warmup. I can't tell which calls the processor mispredicted. But even if all 42 misses were in the loop, that wouldn't explain an extra 3.8 cycles on every visit.
+
+With libc++ at 23 steps, the next increment can use the previous result directly in `%edx`. At 24, even a correctly predicted call leaves the work of passing `x` to the dispatcher. The caller writes `x` to the stack, and the dispatcher reads it back through a pointer before it can add one.
 
 ## Moving the loop
 
-I'd been [caught out by code alignment before]({% post_url 2026-06-10-the-048-ns-ghost-how-code-alignment-broke-our-dispatch-benchmarks %}). I tried 32-byte alignment instead of 64 and checked the addresses. The 23-step loop moved by 32 bytes. The 24-step loop stayed at `0x402c00` in both binaries.
+After [an earlier run-in with code alignment]({% post_url 2026-06-10-the-048-ns-ghost-how-code-alignment-broke-our-dispatch-benchmarks %}), I rebuilt the libc++ versions with 32-byte alignment instead of 64. The 23-step loop shifted by 32 bytes, but the 24-step loop started at `0x402c00` in both binaries.
 
-So I put padding immediately before the label the loop jumps back to. That let me move the loop in four-byte steps without executing the padding on each visit. At `-O3`, shifting the inlined loop by 20 bytes took it from 0.72 to 0.96 ns. Eight bytes further along it was back to 0.72 ns.
+I put padding immediately before the label the loop jumps back to. That way I could move the code by four bytes at a time without running through the padding on each visit. At `-O3` the inlined loop took 0.72 ns at its original address, 0.96 ns twenty bytes further along, and 0.72 ns again just eight bytes after that.
 
-Comparing the two versions at each of the [sixteen matching offsets]({% link assets/benchmarks/dispatch-9/placements.csv %}), I got slowdowns from 2.99× to 4.00× at `-O3` and 3.00× to 4.00× at `-O2`.
+I compared the two builds at each of the [sixteen matching offsets]({% link assets/benchmarks/dispatch-9/placements.csv %}) from 0 to 60 bytes. The 24-step build was slower at every one. The ratio ranged from 2.99× to 4.00× at `-O3` and from 3.00× to 4.00× at `-O2`.
+
+I [moved the libstdc++ hot loop]({% link assets/benchmarks/dispatch-switch/header-placement.csv %}) through the same offsets at `-O3`. Across both step counts the medians stayed between 0.957 and 0.974 ns. At some addresses the two inlined loops were effectively tied. At no address did I see the large slowdown with the header switch.
 
 ## The function I stopped inlining
 
-I wouldn't change an LLVM flag for a whole project to fix one call site. Instead I kept all 24 iterations and used Clang's support for the GNU `noinline` attribute on `SlowPath::operator()` alone:
+Could I get the increment back into the libc++ loop without changing an LLVM setting for the whole project? The slow dispatcher had grown to 51 instructions because the compiler had already inlined `SlowPath::operator()` into it. I kept the 24 iterations and put the GNU `noinline` attribute on that function:
 
 ```cpp
 struct SlowPath {
@@ -173,21 +214,19 @@ struct SlowPath {
 };
 ```
 
-In the [build with `noinline`][ce-outline], the slow dispatcher contained a call to `SlowPath::operator()` instead of all 24 steps. That made it small enough for LLVM to turn the table into a switch. In the assembly I could see a direct call on the slow branch and the increment back in the hot loop.
+In the [new assembly][ce-outline] there's still a call to `SlowPath::operator()`. It's a direct call on the branch I never take. Keeping the loop out of the dispatcher made it small enough for JumpTableToSwitch, and the increment was back in the hot loop.
 
-I got **0.719 ns per visit** at both optimization levels. `perf stat` was back to eight instructions per visit.
+With libc++ I measured **0.719 ns per visit** at both optimization levels. `perf stat` was back to eight instructions per visit. In the separate `-O3` comparison, `noinline` took libc++ from 2.542 to 0.720 ns and barely moved libstdc++ (0.962 to 0.959 ns).
 
-If your application takes the slow path, `noinline` leaves a function call there that the compiler might otherwise have eliminated. I haven't measured that cost. I'd try the application's actual mix of alternatives before keeping the attribute.
+I haven't measured the cost of that direct call when the slow path runs. Before keeping the attribute, I'd rerun the benchmark with the mix of alternatives the application actually sees.
 
 ### How I measured it
 
-Intel Xeon Gold 6130 @ 2.10 GHz, Linux 4.18, CPU 0. Clang 23.1.6 with libc++ 23.1.6 or the libstdc++ headers from GCC 15.2.0, statically linked. I used `-std=c++17 -O3 -stdlib=libc++ -march=skylake-avx512 -fcf-protection -falign-functions=64 -falign-loops=64` for the assembly above. I also tested `-O2` and `-stdlib=libstdc++`. The Compiler Explorer comparisons use Clang 23.1.0; the timings are all from 23.1.6.
+Intel Xeon Gold 6130 @ 2.10 GHz, Linux 4.18, CPU 0. Clang 23.1.6 with libc++ 23.1.6 or the libstdc++ headers from GCC 15.2.0, statically linked. For the assembly I used `-std=c++17 -O3 -march=skylake-avx512 -fcf-protection -falign-functions=64 -falign-loops=64` with `-stdlib=libc++` or `-stdlib=libstdc++`. I also timed `-O2`. The Compiler Explorer comparisons use Clang 23.1.0; the timings are all from 23.1.6.
 
-I shuffled the order of the 88 binaries in each of seven rounds. All 616 timed runs returned the expected result. I ran `perf stat` separately for seven rounds at `-O3` with 64-byte alignment. The six user-space events ran together without multiplexing. I divided the median counts by 101 million visits for the per-visit rows.
+The original sweep covered 88 binaries in seven shuffled rounds (616 runs). I used seven more rounds for the library comparison and the libstdc++ placement sweep. Every result matched the expected checksum. I collected `perf stat` separately at `-O3` with 64-byte alignment, seven runs with six user-space events and no multiplexing. Per-visit counts divide the medians by 101 million, including warmup.
 
 [Benchmark source]({% link assets/benchmarks/dispatch-9/visit.cpp %}) (`hot` for timing, `-DOUTLINE` to keep the slow path out of line), [timings]({% link assets/benchmarks/dispatch-9/timings.csv %}), [counter readings]({% link assets/benchmarks/dispatch-9/perf.csv %}) and the [series companion repository](https://github.com/Shubhankar-Gambhir/cpp-dispatch-benchmark).
-
-{% include newsletter.html %}
 
 ---
 

@@ -1,0 +1,239 @@
+round,part,types_or_steps,library,setting,alignment,opt,dispatch,workload,ns_per_visit,checksum
+1,8,11,libc++,default,32,-O2,pointer_table,S 9,4.271,134399956905
+1,8,10,libc++,off,64,-O2,pointer_table,S 9,4.260,134399956905
+1,8,10,libstdc++,default,64,-O2,inlined,S 9,1.800,134399956905
+1,9,24,libstdc++,outline,64,-O3,inlined,hot,0.95990,102234567
+1,9,23,libstdc++,off,64,-O3,inlined,hot,0.95968,102234567
+1,8,11,libc++,default,64,-O2,pointer_table,S 9,4.265,134399956905
+1,8,11,libstdc++,limit16,64,-O2,inlined,S 9,1.925,134399956905
+1,8,10,libc++,default,32,-O2,inlined,S 9,1.707,134399956905
+1,8,11,libstdc++,default,64,-O2,inlined,S 9,1.924,134399956905
+1,8,12,libstdc++,limit16,64,-O2,inlined,S 9,1.916,134399956905
+1,9,24,libstdc++,default,64,-O3,inlined,hot,0.95856,102234567
+1,8,10,libc++,limit16,64,-O2,inlined,S 9,1.684,134399956905
+1,8,10,libstdc++,off,64,-O2,inlined,S 9,1.800,134399956905
+1,9,23,libc++,off,64,-O3,pointer_table,hot,2.54126,102234567
+1,9,24,libstdc++,off,64,-O3,inlined,hot,0.95866,102234567
+1,8,10,libc++,default,64,-O2,inlined,S 9,1.701,134399956905
+1,8,11,libstdc++,off,64,-O2,inlined,S 9,1.924,134399956905
+1,8,11,libc++,limit16,64,-O2,inlined,S 9,1.826,134399956905
+1,9,23,libstdc++,default,64,-O3,inlined,hot,0.95834,102234567
+1,8,12,libc++,default,64,-O2,pointer_table,S 9,4.273,134399956905
+1,8,12,libc++,off,64,-O2,pointer_table,S 9,4.272,134399956905
+1,8,12,libstdc++,default,64,-O2,pointer_table,S 9,3.778,134399956905
+1,9,24,libc++,default,64,-O3,pointer_table,hot,2.56186,102234567
+1,8,12,libstdc++,off,64,-O2,pointer_table,S 9,3.783,134399956905
+1,8,12,libc++,default,32,-O2,pointer_table,S 9,4.437,134399956905
+1,9,24,libc++,outline,64,-O3,inlined,hot,0.71962,102234567
+1,8,12,libc++,limit16,64,-O2,inlined,S 9,1.939,134399956905
+1,9,24,libc++,off,64,-O3,pointer_table,hot,2.56009,102234567
+1,8,12,libstdc++,default,32,-O2,pointer_table,S 9,3.793,134399956905
+1,8,11,libstdc++,default,32,-O2,inlined,S 9,1.933,134399956905
+1,9,23,libc++,default,64,-O3,inlined,hot,0.71935,102234567
+1,8,10,libstdc++,default,32,-O2,inlined,S 9,1.807,134399956905
+1,8,10,libstdc++,limit16,64,-O2,inlined,S 9,1.830,134399956905
+1,8,11,libc++,off,64,-O2,pointer_table,S 9,4.273,134399956905
+2,8,10,libstdc++,default,64,-O2,inlined,S 9,1.795,134399956905
+2,8,12,libc++,off,64,-O2,pointer_table,S 9,4.282,134399956905
+2,9,23,libc++,off,64,-O3,pointer_table,hot,2.46842,102234567
+2,9,23,libstdc++,off,64,-O3,inlined,hot,0.95835,102234567
+2,8,11,libstdc++,default,32,-O2,inlined,S 9,1.915,134399956905
+2,8,12,libc++,limit16,64,-O2,inlined,S 9,1.915,134399956905
+2,8,10,libc++,default,32,-O2,inlined,S 9,1.676,134399956905
+2,8,10,libc++,limit16,64,-O2,inlined,S 9,1.677,134399956905
+2,9,23,libc++,default,64,-O3,inlined,hot,0.71918,102234567
+2,8,12,libstdc++,limit16,64,-O2,inlined,S 9,1.915,134399956905
+2,8,12,libc++,default,32,-O2,pointer_table,S 9,4.421,134399956905
+2,8,11,libstdc++,limit16,64,-O2,inlined,S 9,1.916,134399956905
+2,8,10,libstdc++,limit16,64,-O2,inlined,S 9,1.795,134399956905
+2,8,12,libc++,default,64,-O2,pointer_table,S 9,4.243,134399956905
+2,8,10,libc++,off,64,-O2,pointer_table,S 9,4.247,134399956905
+2,9,24,libc++,default,64,-O3,pointer_table,hot,2.54220,102234567
+2,9,24,libstdc++,outline,64,-O3,inlined,hot,0.95842,102234567
+2,9,23,libstdc++,default,64,-O3,inlined,hot,0.95831,102234567
+2,8,12,libstdc++,default,64,-O2,pointer_table,S 9,3.779,134399956905
+2,8,11,libstdc++,default,64,-O2,inlined,S 9,1.915,134399956905
+2,8,10,libstdc++,default,32,-O2,inlined,S 9,1.795,134399956905
+2,8,11,libc++,default,64,-O2,pointer_table,S 9,4.242,134399956905
+2,8,12,libstdc++,default,32,-O2,pointer_table,S 9,3.780,134399956905
+2,9,24,libstdc++,off,64,-O3,inlined,hot,0.95839,102234567
+2,8,11,libc++,off,64,-O2,pointer_table,S 9,4.264,134399956905
+2,9,24,libc++,outline,64,-O3,inlined,hot,0.72000,102234567
+2,8,10,libstdc++,off,64,-O2,inlined,S 9,1.795,134399956905
+2,8,10,libc++,default,64,-O2,inlined,S 9,1.677,134399956905
+2,8,11,libstdc++,off,64,-O2,inlined,S 9,1.915,134399956905
+2,8,11,libc++,default,32,-O2,pointer_table,S 9,4.246,134399956905
+2,8,12,libstdc++,off,64,-O2,pointer_table,S 9,3.779,134399956905
+2,8,11,libc++,limit16,64,-O2,inlined,S 9,1.795,134399956905
+2,9,24,libstdc++,default,64,-O3,inlined,hot,0.96174,102234567
+2,9,24,libc++,off,64,-O3,pointer_table,hot,2.53836,102234567
+3,8,11,libstdc++,default,32,-O2,inlined,S 9,1.915,134399956905
+3,8,10,libstdc++,default,64,-O2,inlined,S 9,1.795,134399956905
+3,9,23,libstdc++,default,64,-O3,inlined,hot,0.95837,102234567
+3,8,10,libstdc++,default,32,-O2,inlined,S 9,1.795,134399956905
+3,8,12,libstdc++,off,64,-O2,pointer_table,S 9,3.772,134399956905
+3,8,12,libc++,default,32,-O2,pointer_table,S 9,4.419,134399956905
+3,8,11,libc++,off,64,-O2,pointer_table,S 9,4.276,134399956905
+3,8,12,libstdc++,default,32,-O2,pointer_table,S 9,3.779,134399956905
+3,9,24,libstdc++,default,64,-O3,inlined,hot,0.96193,102234567
+3,8,11,libc++,limit16,64,-O2,inlined,S 9,1.795,134399956905
+3,8,11,libstdc++,default,64,-O2,inlined,S 9,1.915,134399956905
+3,8,12,libc++,default,64,-O2,pointer_table,S 9,4.279,134399956905
+3,8,11,libstdc++,limit16,64,-O2,inlined,S 9,1.916,134399956905
+3,9,23,libstdc++,off,64,-O3,inlined,hot,0.95839,102234567
+3,8,10,libc++,limit16,64,-O2,inlined,S 9,1.676,134399956905
+3,8,12,libstdc++,limit16,64,-O2,inlined,S 9,1.915,134399956905
+3,9,24,libstdc++,off,64,-O3,inlined,hot,0.96162,102234567
+3,8,11,libc++,default,32,-O2,pointer_table,S 9,4.280,134399956905
+3,8,10,libstdc++,off,64,-O2,inlined,S 9,1.795,134399956905
+3,9,24,libc++,outline,64,-O3,inlined,hot,0.71987,102234567
+3,9,24,libstdc++,outline,64,-O3,inlined,hot,0.95862,102234567
+3,8,11,libc++,default,64,-O2,pointer_table,S 9,4.285,134399956905
+3,8,12,libc++,limit16,64,-O2,inlined,S 9,1.916,134399956905
+3,8,11,libstdc++,off,64,-O2,inlined,S 9,1.915,134399956905
+3,8,10,libc++,default,32,-O2,inlined,S 9,1.676,134399956905
+3,9,24,libc++,off,64,-O3,pointer_table,hot,2.54130,102234567
+3,8,10,libc++,default,64,-O2,inlined,S 9,1.676,134399956905
+3,8,10,libc++,off,64,-O2,pointer_table,S 9,4.269,134399956905
+3,9,24,libc++,default,64,-O3,pointer_table,hot,2.53592,102234567
+3,8,10,libstdc++,limit16,64,-O2,inlined,S 9,1.795,134399956905
+3,8,12,libc++,off,64,-O2,pointer_table,S 9,4.268,134399956905
+3,9,23,libc++,off,64,-O3,pointer_table,hot,2.53761,102234567
+3,8,12,libstdc++,default,64,-O2,pointer_table,S 9,3.772,134399956905
+3,9,23,libc++,default,64,-O3,inlined,hot,0.71919,102234567
+4,8,10,libstdc++,default,32,-O2,inlined,S 9,1.797,134399956905
+4,9,23,libc++,off,64,-O3,pointer_table,hot,2.47015,102234567
+4,9,24,libstdc++,default,64,-O3,inlined,hot,0.96188,102234567
+4,9,23,libc++,default,64,-O3,inlined,hot,0.71917,102234567
+4,8,12,libstdc++,default,32,-O2,pointer_table,S 9,3.772,134399956905
+4,9,24,libstdc++,outline,64,-O3,inlined,hot,0.95863,102234567
+4,9,24,libc++,default,64,-O3,pointer_table,hot,2.54257,102234567
+4,8,11,libc++,default,64,-O2,pointer_table,S 9,4.268,134399956905
+4,8,12,libc++,default,64,-O2,pointer_table,S 9,4.242,134399956905
+4,8,12,libstdc++,off,64,-O2,pointer_table,S 9,3.779,134399956905
+4,8,11,libc++,default,32,-O2,pointer_table,S 9,4.246,134399956905
+4,8,10,libstdc++,default,64,-O2,inlined,S 9,1.797,134399956905
+4,8,11,libstdc++,off,64,-O2,inlined,S 9,1.915,134399956905
+4,8,12,libstdc++,default,64,-O2,pointer_table,S 9,3.780,134399956905
+4,8,10,libstdc++,off,64,-O2,inlined,S 9,1.795,134399956905
+4,9,24,libstdc++,off,64,-O3,inlined,hot,0.95854,102234567
+4,9,23,libstdc++,off,64,-O3,inlined,hot,0.95863,102234567
+4,8,12,libc++,default,32,-O2,pointer_table,S 9,4.417,134399956905
+4,8,11,libstdc++,limit16,64,-O2,inlined,S 9,1.915,134399956905
+4,8,10,libc++,limit16,64,-O2,inlined,S 9,1.676,134399956905
+4,9,23,libstdc++,default,64,-O3,inlined,hot,0.95851,102234567
+4,9,24,libc++,off,64,-O3,pointer_table,hot,2.53166,102234567
+4,8,10,libc++,off,64,-O2,pointer_table,S 9,4.249,134399956905
+4,8,10,libc++,default,64,-O2,inlined,S 9,1.676,134399956905
+4,9,24,libc++,outline,64,-O3,inlined,hot,0.71936,102234567
+4,8,12,libstdc++,limit16,64,-O2,inlined,S 9,1.916,134399956905
+4,8,10,libstdc++,limit16,64,-O2,inlined,S 9,1.795,134399956905
+4,8,11,libc++,limit16,64,-O2,inlined,S 9,1.796,134399956905
+4,8,11,libc++,off,64,-O2,pointer_table,S 9,4.242,134399956905
+4,8,10,libc++,default,32,-O2,inlined,S 9,1.676,134399956905
+4,8,12,libc++,limit16,64,-O2,inlined,S 9,1.915,134399956905
+4,8,12,libc++,off,64,-O2,pointer_table,S 9,4.244,134399956905
+4,8,11,libstdc++,default,64,-O2,inlined,S 9,1.915,134399956905
+4,8,11,libstdc++,default,32,-O2,inlined,S 9,1.916,134399956905
+5,9,24,libstdc++,outline,64,-O3,inlined,hot,0.95841,102234567
+5,9,24,libc++,outline,64,-O3,inlined,hot,0.71930,102234567
+5,8,10,libc++,default,64,-O2,inlined,S 9,1.676,134399956905
+5,8,11,libstdc++,default,64,-O2,inlined,S 9,1.915,134399956905
+5,8,11,libstdc++,limit16,64,-O2,inlined,S 9,1.915,134399956905
+5,8,10,libc++,default,32,-O2,inlined,S 9,1.676,134399956905
+5,9,23,libstdc++,off,64,-O3,inlined,hot,0.95834,102234567
+5,8,10,libstdc++,default,64,-O2,inlined,S 9,1.797,134399956905
+5,8,11,libstdc++,default,32,-O2,inlined,S 9,1.915,134399956905
+5,8,12,libc++,default,64,-O2,pointer_table,S 9,4.268,134399956905
+5,8,10,libstdc++,default,32,-O2,inlined,S 9,1.796,134399956905
+5,8,12,libc++,limit16,64,-O2,inlined,S 9,1.915,134399956905
+5,8,12,libstdc++,default,32,-O2,pointer_table,S 9,3.781,134399956905
+5,8,12,libc++,off,64,-O2,pointer_table,S 9,4.281,134399956905
+5,9,23,libc++,off,64,-O3,pointer_table,hot,2.54296,102234567
+5,8,11,libc++,off,64,-O2,pointer_table,S 9,4.243,134399956905
+5,9,24,libc++,default,64,-O3,pointer_table,hot,2.53755,102234567
+5,9,24,libstdc++,default,64,-O3,inlined,hot,0.96533,102234567
+5,8,12,libstdc++,default,64,-O2,pointer_table,S 9,3.776,134399956905
+5,9,24,libc++,off,64,-O3,pointer_table,hot,2.53540,102234567
+5,9,23,libc++,default,64,-O3,inlined,hot,0.71937,102234567
+5,8,10,libc++,limit16,64,-O2,inlined,S 9,1.676,134399956905
+5,8,12,libstdc++,off,64,-O2,pointer_table,S 9,3.778,134399956905
+5,8,10,libc++,off,64,-O2,pointer_table,S 9,4.249,134399956905
+5,8,11,libc++,default,64,-O2,pointer_table,S 9,4.246,134399956905
+5,8,12,libc++,default,32,-O2,pointer_table,S 9,4.417,134399956905
+5,8,12,libstdc++,limit16,64,-O2,inlined,S 9,1.915,134399956905
+5,8,11,libstdc++,off,64,-O2,inlined,S 9,1.915,134399956905
+5,8,10,libstdc++,limit16,64,-O2,inlined,S 9,1.796,134399956905
+5,8,11,libc++,limit16,64,-O2,inlined,S 9,1.796,134399956905
+5,9,24,libstdc++,off,64,-O3,inlined,hot,0.96835,102234567
+5,8,10,libstdc++,off,64,-O2,inlined,S 9,1.795,134399956905
+5,9,23,libstdc++,default,64,-O3,inlined,hot,0.95834,102234567
+5,8,11,libc++,default,32,-O2,pointer_table,S 9,4.269,134399956905
+6,8,10,libc++,off,64,-O2,pointer_table,S 9,4.249,134399956905
+6,8,11,libc++,default,32,-O2,pointer_table,S 9,4.250,134399956905
+6,8,11,libstdc++,limit16,64,-O2,inlined,S 9,1.915,134399956905
+6,8,12,libstdc++,default,32,-O2,pointer_table,S 9,3.774,134399956905
+6,8,12,libstdc++,off,64,-O2,pointer_table,S 9,3.783,134399956905
+6,8,12,libstdc++,default,64,-O2,pointer_table,S 9,3.771,134399956905
+6,8,12,libc++,off,64,-O2,pointer_table,S 9,4.248,134399956905
+6,9,24,libstdc++,off,64,-O3,inlined,hot,0.96159,102234567
+6,9,24,libstdc++,outline,64,-O3,inlined,hot,0.95974,102234567
+6,9,23,libstdc++,default,64,-O3,inlined,hot,0.95833,102234567
+6,8,10,libstdc++,off,64,-O2,inlined,S 9,1.795,134399956905
+6,8,10,libc++,limit16,64,-O2,inlined,S 9,1.676,134399956905
+6,8,11,libstdc++,off,64,-O2,inlined,S 9,1.915,134399956905
+6,9,24,libc++,off,64,-O3,pointer_table,hot,2.53513,102234567
+6,8,11,libstdc++,default,64,-O2,inlined,S 9,1.915,134399956905
+6,8,10,libstdc++,default,64,-O2,inlined,S 9,1.795,134399956905
+6,8,11,libc++,default,64,-O2,pointer_table,S 9,4.268,134399956905
+6,9,24,libstdc++,default,64,-O3,inlined,hot,0.95833,102234567
+6,8,10,libstdc++,default,32,-O2,inlined,S 9,1.797,134399956905
+6,8,12,libc++,default,64,-O2,pointer_table,S 9,4.263,134399956905
+6,8,10,libstdc++,limit16,64,-O2,inlined,S 9,1.795,134399956905
+6,9,24,libc++,outline,64,-O3,inlined,hot,0.71952,102234567
+6,9,24,libc++,default,64,-O3,pointer_table,hot,2.53678,102234567
+6,8,12,libstdc++,limit16,64,-O2,inlined,S 9,1.916,134399956905
+6,8,11,libc++,limit16,64,-O2,inlined,S 9,1.796,134399956905
+6,8,10,libc++,default,32,-O2,inlined,S 9,1.676,134399956905
+6,8,12,libc++,default,32,-O2,pointer_table,S 9,4.417,134399956905
+6,8,11,libc++,off,64,-O2,pointer_table,S 9,4.249,134399956905
+6,9,23,libc++,off,64,-O3,pointer_table,hot,2.53698,102234567
+6,8,11,libstdc++,default,32,-O2,inlined,S 9,1.915,134399956905
+6,8,12,libc++,limit16,64,-O2,inlined,S 9,1.918,134399956905
+6,9,23,libstdc++,off,64,-O3,inlined,hot,0.95835,102234567
+6,9,23,libc++,default,64,-O3,inlined,hot,0.71931,102234567
+6,8,10,libc++,default,64,-O2,inlined,S 9,1.676,134399956905
+7,9,24,libc++,off,64,-O3,pointer_table,hot,2.55539,102234567
+7,9,24,libc++,default,64,-O3,pointer_table,hot,2.55794,102234567
+7,8,11,libc++,default,64,-O2,pointer_table,S 9,4.250,134399956905
+7,8,12,libc++,limit16,64,-O2,inlined,S 9,1.915,134399956905
+7,8,10,libc++,default,64,-O2,inlined,S 9,1.676,134399956905
+7,8,10,libstdc++,off,64,-O2,inlined,S 9,1.795,134399956905
+7,8,10,libstdc++,default,64,-O2,inlined,S 9,1.796,134399956905
+7,8,11,libc++,default,32,-O2,pointer_table,S 9,4.280,134399956905
+7,8,12,libstdc++,default,32,-O2,pointer_table,S 9,3.777,134399956905
+7,8,12,libstdc++,off,64,-O2,pointer_table,S 9,3.778,134399956905
+7,9,23,libstdc++,default,64,-O3,inlined,hot,0.95835,102234567
+7,8,10,libc++,limit16,64,-O2,inlined,S 9,1.676,134399956905
+7,8,10,libstdc++,default,32,-O2,inlined,S 9,1.795,134399956905
+7,8,10,libc++,off,64,-O2,pointer_table,S 9,4.280,134399956905
+7,8,11,libstdc++,default,32,-O2,inlined,S 9,1.915,134399956905
+7,8,11,libstdc++,off,64,-O2,inlined,S 9,1.915,134399956905
+7,8,11,libstdc++,default,64,-O2,inlined,S 9,1.915,134399956905
+7,9,23,libstdc++,off,64,-O3,inlined,hot,0.95844,102234567
+7,8,12,libstdc++,default,64,-O2,pointer_table,S 9,3.775,134399956905
+7,8,12,libc++,default,64,-O2,pointer_table,S 9,4.289,134399956905
+7,8,10,libc++,default,32,-O2,inlined,S 9,1.676,134399956905
+7,9,24,libstdc++,default,64,-O3,inlined,hot,0.95836,102234567
+7,9,24,libc++,outline,64,-O3,inlined,hot,0.71966,102234567
+7,8,10,libstdc++,limit16,64,-O2,inlined,S 9,1.797,134399956905
+7,9,23,libc++,off,64,-O3,pointer_table,hot,2.56140,102234567
+7,9,24,libstdc++,off,64,-O3,inlined,hot,0.96831,102234567
+7,9,24,libstdc++,outline,64,-O3,inlined,hot,0.95849,102234567
+7,8,11,libc++,off,64,-O2,pointer_table,S 9,4.249,134399956905
+7,9,23,libc++,default,64,-O3,inlined,hot,0.71921,102234567
+7,8,11,libc++,limit16,64,-O2,inlined,S 9,1.795,134399956905
+7,8,12,libc++,off,64,-O2,pointer_table,S 9,4.248,134399956905
+7,8,11,libstdc++,limit16,64,-O2,inlined,S 9,1.915,134399956905
+7,8,12,libstdc++,limit16,64,-O2,inlined,S 9,1.916,134399956905
+7,8,12,libc++,default,32,-O2,pointer_table,S 9,4.418,134399956905
