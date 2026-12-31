@@ -34,6 +34,8 @@ struct SlowPath {
 using Op = std::variant<FastPath, SlowPath>;
 ```
 
+`std::visit` checks which type a variant holds and calls your function with it. libc++ (LLVM's) and libstdc++ (GCC's) are two standard libraries that implement it, and Clang can build against either.
+
 I compiled this twice, with `-DSTEPS=23` and `-DSTEPS=24`. In both runs every `Op` held a `FastPath`. Here's the loop I timed:
 
 ```cpp

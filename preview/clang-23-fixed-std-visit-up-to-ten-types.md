@@ -24,7 +24,11 @@ Can LLVM generate a `switch` for `std::visit` as good as the one libstdc++ puts 
 
 With ten types in my `std::variant`, it did. With eleven, libstdc++ was 2.23× as fast. I used Clang 23.1.6 for both libraries.
 
-[Reid Kleckner](https://reidkleckner.dev) pointed me to the LLVM pass after [Part 3]({% post_url 2026-05-19-why-std-visit-may-be-slower-than-a-vtable %}). I'd already measured [libstdc++'s header switch]({% post_url 2026-05-25-your-stdlib-implementation-matters-more-than-the-dispatch-pattern %}) and promised a rerun. [LLVM 23.1.0](https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.0) came out on August 25.
+A `std::variant` stores a value and an index that says which type it holds. `std::visit` has to turn that index into a call to the right code. A library can do that with a `switch` or a table of function pointers. Compilers usually can't inline through the table, so even a one-line visitor costs a function call.
+
+Clang can build against two standard libraries that chose differently. libstdc++, from GCC, has a switch in its header. libc++, from LLVM, uses the table. Clang 23 can now turn that table into a switch itself.
+
+[Reid Kleckner](https://reidkleckner.dev) pointed me to that optimization after [Part 3]({% post_url 2026-05-19-why-std-visit-may-be-slower-than-a-vtable %}). I'd already measured [libstdc++'s header switch]({% post_url 2026-05-25-your-stdlib-implementation-matters-more-than-the-dispatch-pattern %}) and promised a rerun. [LLVM 23.1.0](https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.0) came out on August 25.
 
 ## How many alternatives fit?
 
@@ -36,7 +40,7 @@ std::visit([&](const auto& b) { b.store(addr, value); }, bs);
 
 libstdc++ 15.2.0 [switches on the active index](https://gcc.gnu.org/git/?p=gcc.git;a=blob;f=libstdc%2B%2B-v3/include/std/variant;hb=releases/gcc-15.2.0#l1844) for up to eleven alternatives. Each case names a specific function, so the compiler can inline `store`. At twelve the header switches to a function-pointer table.
 
-libc++ 23.1.6 supplies a table even for two types. LLVM's [JumpTableToSwitch](https://github.com/llvm/llvm-project/pull/77709) pass can replace the indirect call with a switch of direct calls. The [default limit is ten entries](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.6/llvm/lib/Transforms/Scalar/JumpTableToSwitch.cpp#L29-L42). LLVM also [checks the size of each function](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.6/llvm/lib/Transforms/Scalar/JumpTableToSwitch.cpp#L92-L105).
+libc++ 23.1.6 uses its table even for two types. The LLVM pass that rewrites it is called [JumpTableToSwitch](https://github.com/llvm/llvm-project/pull/77709). The [default limit is ten entries](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.6/llvm/lib/Transforms/Scalar/JumpTableToSwitch.cpp#L29-L42). LLVM also [checks the size of each function](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.6/llvm/lib/Transforms/Scalar/JumpTableToSwitch.cpp#L92-L105).
 
 <span id="sizing-your-variant"></span>
 These limits are for a [single variant](https://gcc.gnu.org/git/?p=gcc.git;a=blob;f=libstdc%2B%2B-v3/include/std/variant;hb=releases/gcc-15.2.0#l1851) in this test. With two three-type variants, Clang 23.1.0 [still calls through libc++'s two-dimensional table](https://godbolt.org/z/h4hYMW5qn).
