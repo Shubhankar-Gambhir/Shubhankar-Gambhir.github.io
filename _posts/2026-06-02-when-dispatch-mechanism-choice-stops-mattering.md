@@ -23,7 +23,9 @@ I took the four mechanisms from [Part 1]({% post_url 2026-05-07-four-ways-to-dis
 
 Same hardware as the rest of the series: Intel Xeon Gold 6130 @ 2.10 GHz. Two compilers: GCC 11.4.0 and GCC 15.2.0 (the bookends from [Part 4]({% post_url 2026-05-25-your-stdlib-implementation-matters-more-than-the-dispatch-pattern %})). Same flags: `-O2 -march=skylake-avx512 -fcf-protection -falign-functions=64 -falign-loops=64`.
 
-The series uses a GC barrier scenario with three plugin types as its running example. Each benchmark pre-generates a pattern array of 1M plugin indices (Light=0, Medium=1, Heavy=2) before timing begins. The hot loop walks this array, dispatching to whichever plugin the index selects, for 100M total iterations. Here's the virtual dispatch version; the others are structurally identical:
+The three types, or plugins, come from Part 1 and are modelled on garbage collectors. Each has a `store()` that writes a value to memory. Light (`epsilon` in the code) does nothing else. Medium (`serial`) sets a flag after the write, and Heavy (`g1`) also reads the old value first.
+
+Each benchmark pre-generates a pattern array of 1M plugin indices (Light=0, Medium=1, Heavy=2) before timing begins. The hot loop walks this array, dispatching to whichever plugin the index selects, for 100M total iterations. Here's the virtual dispatch version; the others are structurally identical:
 
 ```cpp
 BarrierSet* plugins[3] = { &epsilon, &serial, &g1 };

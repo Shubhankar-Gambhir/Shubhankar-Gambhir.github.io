@@ -16,7 +16,9 @@ The same virtual-call benchmark took 2.87 ns with GCC 11 and 2.39 ns with GCC 13
 
 ## Reproducing the Ghost
 
-The first step was a systematic matrix: four dispatch mechanisms across three GCC versions and three alignment settings, for thirty-six combinations in total. Each cell was measured best-of-3 on a single Xeon Gold 6130 core.
+The benchmark calls a small `store()` function 100 million times. I had four ways of making that call: virtual, a function pointer (`fnptr`), `std::variant`, and decoupled CRTP (`crtp`), a template technique from [Part 1]({% post_url 2026-05-07-four-ways-to-dispatch-a-runtime-selected-strategy-in-cpp %}).
+
+The first step was a systematic matrix: those four across three GCC versions and three alignment settings, for thirty-six combinations in total. Each cell was measured best-of-3 on a single Xeon Gold 6130 core.
 
 | GCC    | virtual | fnptr | variant | crtp |
 |--------|---------|-------|---------|------|
@@ -32,7 +34,7 @@ The variant column is different. 3.62 ns on GCC 11, 1.44 ns on GCC 13 and GCC 15
 
 ### Where the Functions Actually Land
 
-I dumped the function addresses from the default and aligned binaries. Here's GCC 13:
+Each binary has three versions of `store()`, named after the garbage collectors they imitate. I dumped their addresses from the default and aligned binaries. Here's GCC 13:
 
 | Binary | `G1BS::store` | `SerialBS::store` | `EpsilonBS::store` |
 |--------|---------------|-------------------|--------------------|

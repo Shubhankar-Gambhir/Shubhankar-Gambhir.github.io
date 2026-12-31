@@ -18,12 +18,14 @@ I expected `std::variant` to beat a virtual call. It has no vtable, it can live 
 
 *Update (November 2026): this post originally compared 3.72 ns for variant with 2.87 for virtual. That virtual number predates the alignment flags and sits one code-placement step too high ([Part 6]({% post_url 2026-06-10-the-048-ns-ghost-how-code-alignment-broke-our-dispatch-benchmarks %})). Variant barely moves once the code is aligned, so the lambda-capture explanation stands; virtual's 100M extra cycles over the function pointer in the perf table are [Part 7]({% post_url 2026-06-15-the-alignment-cliff-code-alignment-and-the-skylake-micro-op-cache %})'s one-cycle-per-call penalty.*
 
-The overhead turns out to live in `std::visit`, which pays on every call for features you probably don't need on a hot path. The generated code shows where.
+The overhead turns out to live in `std::visit`, which pays on every call for features you probably don't need on a hot path.
 
 ## The Virtual Call
 {: #virtual-dispatch-the-known-quantity }
 
-Here's the hot loop from my benchmark ([bench_virtual.cpp](https://github.com/Shubhankar-Gambhir/cpp-dispatch-benchmark), Ubuntu's GCC 11.4, `-O2 -march=skylake-avx512`):
+My benchmark calls `store()` on one of three small types, `EpsilonBS`, `SerialBS` and `G1BS`. They're modelled on the bookkeeping a garbage collector does when a program writes to memory.
+
+Here's the hot loop for a virtual call ([bench_virtual.cpp](https://github.com/Shubhankar-Gambhir/cpp-dispatch-benchmark), Ubuntu's GCC 11.4, `-O2 -march=skylake-avx512`):
 
 ```nasm
 .L36:
@@ -40,9 +42,9 @@ Here's the hot loop from my benchmark ([bench_virtual.cpp](https://github.com/Sh
 ```
 [See it on Compiler Explorer ->](https://godbolt.org/z/xoGMrxd15)
 
-Two dependent memory loads, then a call. The second load (`call *16(%rax)`) cannot start until the first (`movq (%rdi), %rax`) completes, because the vtable address depends on the vptr. That's the cost: two serial cache accesses per call.
+Two dependent memory loads, then a call. The second load (`call *16(%rax)`) cannot start until the first (`movq (%rdi), %rax`) completes, because the vtable address depends on the vptr.
 
-But there's a reason this works well in practice. The vptr doesn't change between calls. The branch predictor learns the target quickly and predicts it correctly on every subsequent iteration. For a monomorphic call site (one concrete type at runtime), virtual dispatch is essentially free after warmup. Every benchmark in this post is monomorphic; [Part 5]({% post_url 2026-06-02-when-dispatch-mechanism-choice-stops-mattering %}) mixes plugin types per call, and there the branch predictor becomes the dominant cost.
+The vptr doesn't change between calls, so the branch predictor learns the target and gets it right on every later iteration. For a monomorphic call site (one concrete type at runtime), virtual dispatch is essentially free after warmup. Every benchmark in this post is monomorphic; [Part 5]({% post_url 2026-06-02-when-dispatch-mechanism-choice-stops-mattering %}) mixes plugin types per call, and there the branch predictor becomes the dominant cost.
 
 ## What std::visit Generates
 

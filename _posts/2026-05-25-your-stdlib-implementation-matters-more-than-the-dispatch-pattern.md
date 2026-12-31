@@ -16,6 +16,8 @@ With GCC 11.4, `std::visit` took 3.72 ns to run the right code for the type held
 
 In the [previous post]({% post_url 2026-05-19-why-std-visit-may-be-slower-than-a-vtable %}), I traced the GCC 11 cost to libstdc++'s function pointer table and to lambda captures passed through the stack. "Variant is slower than virtual" turned out to be a fact about libstdc++ up to GCC 11.
 
+The benchmark writes to memory through one of three small types, `EpsilonBS`, `SerialBS` or `G1BS`, modelled on garbage collectors. `EpsilonBS` only does the write. The other two add some of the bookkeeping a collector needs. The type is chosen at startup and stays the same for all 100 million calls.
+
 ## The Numbers
 
 Here is the same benchmark source, 100M iterations on an Intel Xeon Gold 6130, built with seven GCC versions:
