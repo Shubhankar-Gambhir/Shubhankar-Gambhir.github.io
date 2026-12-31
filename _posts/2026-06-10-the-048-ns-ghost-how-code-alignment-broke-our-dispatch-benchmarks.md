@@ -1,5 +1,5 @@
 ---
-title: "The 0.48 ns Ghost: Code Alignment Broke Our Benchmarks"
+title: "The 0.48 ns Ghost: Code Alignment Broke My Benchmarks"
 date: 2026-06-10
 categories: [C++, Performance]
 tags: [dispatch, alignment, benchmarks, perf-stat, cache-line, dsb, microbenchmark]
@@ -8,11 +8,11 @@ description: >-
   flags, and hardware. Tracing a phantom 20% swing to code alignment.
 image:
   path: /assets/img/og/the-048-ns-ghost-how-code-alignment-broke-our-dispatch-benchmarks.png
-  alt: "The 0.48 ns Ghost: Code Alignment Broke Our Benchmarks"
+  alt: "The 0.48 ns Ghost: Code Alignment Broke My Benchmarks"
   hero: false
 ---
 
-In [Part 4]({% post_url 2026-05-25-your-stdlib-implementation-matters-more-than-the-dispatch-pattern %}), I reported that virtual dispatch measured 2.87 ns on GCC 11 and 2.39 ns on GCC 13 without alignment flags. The source, flags, and hardware were identical, and nothing in the codegen explained a 20% swing between compiler versions. I promised a separate investigation, and this is it.
+The same virtual-call benchmark took 2.87 ns with GCC 11 and 2.39 ns with GCC 13. The source, flags and hardware were identical. The generated code had changed slightly, but not enough to explain a 20% gap. I'd run into it while [comparing GCC versions for `std::visit`]({% post_url 2026-05-25-your-stdlib-implementation-matters-more-than-the-dispatch-pattern %}).
 
 ## Reproducing the Ghost
 
@@ -24,9 +24,7 @@ The first step was a systematic matrix: four dispatch mechanisms across three GC
 | GCC 13 | 2.39    | 3.35  | 1.44    | 3.35 |
 | GCC 15 | 2.87    | 3.35  | 1.44    | 2.39 |
 
-Stare at it for a moment.
-
-Read down the virtual column and GCC 13 looks like a hero: 2.39 ns vs. 2.87 ns on its neighbors. Read down the fnptr column and GCC 13 is the villain: 3.35 ns while GCC 11 sat at 2.39. The crtp column shows yet another pattern: GCC 11 and GCC 13 are both slow (2.87 and 3.35), and only GCC 15 lands at the fast 2.39 number.
+GCC 13 was the fastest for virtual calls, at 2.39 ns against 2.87 for the other two. With function pointers it tied for the slowest, at 3.35 ns against 2.39 for GCC 11. The crtp column shows yet another pattern: GCC 11 and GCC 13 are both slow (2.87 and 3.35), and only GCC 15 lands at the fast 2.39 number.
 
 Nothing here follows a consistent story. GCC 13 isn't uniformly faster or slower. The same compiler version that cuts virtual dispatch time by 17% inflates function pointer dispatch by 40%.
 
@@ -34,24 +32,23 @@ The variant column is different. 3.62 ns on GCC 11, 1.44 ns on GCC 13 and GCC 15
 
 ### Where the Functions Actually Land
 
-To confirm the mechanism, I dumped the function addresses from the default and aligned binaries. Here's GCC 13:
+I dumped the function addresses from the default and aligned binaries. Here's GCC 13:
 
 | Binary | `G1BS::store` | `SerialBS::store` | `EpsilonBS::store` |
 |--------|---------------|-------------------|--------------------|
-| Default | 0x1660 (offset 32) | 0x1670 (offset 48) | 0x1690 (offset 16) |
-| align=64 | 0x16c0 (offset 0) | 0x1700 (offset 0) | 0x1740 (offset 0) |
+| Default | 0x1690 (offset 16) | 0x1670 (offset 48) | 0x1660 (offset 32) |
+| align=64 | 0x1740 (offset 0) | 0x1700 (offset 0) | 0x16c0 (offset 0) |
 
-The "offset" is the position within the 64-byte cache line. With default alignment, `G1BS::store` starts at byte 32 of its cache line, right at the midpoint. With `-falign-functions=64`, every function starts at byte 0. The compiler inserted NOP padding before each function to push the entry point to a 64-byte boundary. Those NOPs are never executed; they just take up dead space so the function starts at a clean address.
+The "offset" is the position within the 64-byte cache line. With `-falign-functions=64`, every function starts at byte 0, because the compiler pads the space before it with NOPs.
 
-That made alignment the lead suspect before any perf counters came into it.
+That made alignment the lead suspect, but these addresses can't explain the virtual result. The benchmark calls `G1BS::store`, and GCC 11's default build puts it at 0x1690 too. The function is 25 bytes long, so it fits inside its cache line in both builds. The difference was in the loop calling it.
 
-## Finding the Culprit
+*Update (December 2026): this post originally had the G1 and Epsilon addresses swapped and blamed the function's entry point. The timings haven't changed. I've corrected the explanation and added the loop measurements below.*
 
-The clearest swings in the matrix are function pointer and CRTP dispatch on GCC 13: 3.35 ns at default alignment, 2.39 ns with `-falign-functions=64`. A 0.96 ns difference on functions that compile to a handful of instructions each. When the hot path is that small, a misaligned entry forces the front-end to fetch and decode across boundaries on every single call, and there's no instruction footprint to amortize the penalty over.
+## What the Counters Showed
+{: #finding-the-culprit }
 
-Virtual dispatch shows a smaller version of the same effect: 2.87 ns default vs. 2.40 ns aligned, a 0.47 ns gap. Its function body is large enough that the entry-point misalignment matters less proportionally. That makes virtual a less dramatic demonstration, but it's the case I had time to instrument with `perf stat`, so the rest of this section is about the subtler half of the data.
-
-I ran `perf stat` with Intel PMU events on three specimens: gcc13 with default alignment (the ghost), gcc13 with align64 (the fix), and gcc11 with default alignment (for comparison).
+I ran `perf stat` with Intel PMU events on three virtual-dispatch builds: GCC 13 with default alignment (fast), GCC 13 with align64 (also fast), and GCC 11 with default alignment (the slow one).
 
 | Specimen | DSB uops | MITE uops | DSB miss | L1i miss | ITLB walk | ns/call |
 |----------|----------|-----------|----------|----------|-----------|---------|
@@ -59,31 +56,37 @@ I ran `perf stat` with Intel PMU events on three specimens: gcc13 with default a
 | virtual gcc13 align64 | 1,826M | 2.6M | 157K | 120K | 630 | 2.41 |
 | virtual gcc11 default | 1,824M | 2.6M | 175K | 132K | 586 | 2.89 |
 
-The DSB (decoded stream buffer, Intel's micro-op cache; see the Intel 64 and IA-32 Architectures Optimization Reference Manual, Section 3.4.2.5) delivers roughly the same number of uops in all three cases. The MITE legacy decoder handles 2.6M uops across the board. DSB miss counts cluster around 155-175K: the slow GCC 11 specimen has about 20K more DSB misses than the GCC 13 specimens, a 13% increase that correlates with its slower wallclock time but isn't large enough on its own to explain the gap.
+The DSB (decoded stream buffer) is Intel's micro-op cache, which holds instructions the CPU has already decoded. MITE is the slower legacy decoder. Both deliver nearly the same number of uops in all three builds. The slow GCC 11 build has about 20K more DSB misses than the GCC 13 builds, but that's across 100 million calls, far too few to add a cycle to each one. The same goes for the instruction cache misses.
 
-The L1i miss column tells a similar story. The aligned build has 120K instruction cache misses versus 138K for the default build, about a 13% reduction. The GCC 11 specimen sits in the middle at 132K. No single counter dominates; the slowdown is distributed across several front-end stages.
-
-So `perf stat` didn't give me one counter to blame. My read was that the slowdown is the sum of several small front-end costs, extra fetch cycles and DSB fragmentation among them, and the fix doesn't depend on which one gets the largest share.
+My working guess at the time was that misaligned code was falling out of the DSB and going through MITE, even though the flat MITE column already argued against it. [Part 7]({% post_url 2026-06-15-the-alignment-cliff-code-alignment-and-the-skylake-micro-op-cache %}) tested that with a controlled offset sweep, and it didn't hold. The DSB still delivers essentially every uop at the slow offsets; the front end just leaves more delivery slots empty.
 
 ## What's Actually Happening
 
 ### Cache Line Straddling
 
-x86 processors load instructions from L1i in 64-byte cache lines, but Skylake's instruction fetch unit reads at most 16 aligned bytes per cycle from the line. When a function entry sits near the end of a cache line, the IFU may need to issue two fetch cycles to gather the first 32 bytes of the function: one for the bytes still in the current line, one for the start of the next. The cache line load itself is usually warm, but the extra fetch cycle is real and it compounds with the DSB hazard described below. The address table above shows `G1BS::store` at offset 32 in the default build, sitting right at the midpoint, so roughly half the function's prologue lives in the next cache line.
+Two pieces of code run on every call: the benchmark loop and `store()`. Each one that crosses a 64-byte line costs one extra cycle, 0.478 ns at 2.1 GHz. Here are the nine default builds, with the positions read from `objdump`:
 
-### DSB Window Misalignment
+| Default builds | Loop crosses a line | `store()` crosses a line | ns/call |
+|---|---|---|---|
+| virtual GCC 13, fnptr GCC 11, crtp GCC 15 | no | no | 2.39 |
+| virtual GCC 11, virtual GCC 15 | yes | no | 2.87 |
+| crtp GCC 11 | no | yes | 2.87 |
+| fnptr GCC 13, fnptr GCC 15, crtp GCC 13 | yes | yes | 3.35 |
 
-Intel's decoded stream buffer caches decoded micro-ops in 32-byte aligned windows (Intel Optimization Reference Manual, Section 3.4.2.5). Each window holds up to 6 uops from a contiguous 32-byte region of instruction bytes. A function starting at, say, offset 0x18 within a 32-byte window has only 8 bytes of usable window space before the boundary. The DSB caches the decoded uops for those 8 bytes in one window entry and the rest in the next. If the DSB can't serve a window (because it's fragmented or evicted), the processor falls back to the MITE legacy decoder, which delivers roughly 4 uops per cycle instead of up to 6. My working guess at the time was that misaligned entries were pushing part of the hot path onto MITE, even though the flat MITE column in the table above already argued against it.
+I then aligned functions and loops separately, which made 36 builds in all. Counting the crossings gave the right time for every one of them (`scripts/loop_alignment.sh` in the companion repo).
 
-For the function pointer benchmark, `store()` is small enough that the entire hot path fits in one or two DSB windows when aligned, but straddles three when misaligned. The function is so short that the misalignment penalty has almost no instruction footprint to amortize over. That would explain why fnptr and CRTP show a 0.96 ns swing while virtual (with its larger function body) shows only 0.47 ns.
+For virtual dispatch, the ghost is the loop:
 
-*Update (November 2026): [Part 7]({% post_url 2026-06-15-the-alignment-cliff-code-alignment-and-the-skylake-micro-op-cache %}) tested the fallback idea directly with a controlled offset sweep, and it didn't hold. At the slow offsets the micro-op cache still delivers essentially every uop; what changes is how many delivery slots the front end leaves empty.*
+```
+           64-byte line                    next line
+          |0x00                           |0x40
+GCC 13    |            [=== 35 bytes ===] |                 fits: 2.39 ns
+GCC 11    |                        [=== 36 bytes ===]       crosses: 2.87 ns
+```
 
 ### The Two-Effect Confound
 
-The virtual dispatch ghost between GCC 11 (2.87 ns) and GCC 13 (2.39 ns) is particularly tricky because it's two effects stacked on top of each other.
-
-GCC 13 keeps the object pointer in a callee-saved register across the loop. GCC 11 reloads it from the stack on every iteration. From `objdump -d` of the hot loop:
+GCC 13 also generates a slightly better loop for virtual calls, which makes the ghost easy to misread. It keeps the object pointer in a callee-saved register across the loop. GCC 11 reloads it from the stack on every iteration. From `objdump -d` of the hot loop:
 
 ```nasm
 ; GCC 11 (per-iteration reload)
@@ -98,33 +101,9 @@ GCC 13 keeps the object pointer in a callee-saved register across the loop. GCC 
 ```
 [See it on Compiler Explorer →](https://godbolt.org/z/EcqGKa4Ta) (GCC 11.4 and GCC 13.4 side by side)
 
-That's a real codegen improvement: one fewer memory access per call. But the alignment data shows the codegen improvement accounts for almost nothing of the measured timing gap. With `-falign-functions=64`, GCC 11 measures 2.40 ns and GCC 13 measures 2.39 ns. The 0.01 ns difference is within measurement noise. The remaining 0.47 ns gap (2.87 minus 2.40) is pure alignment artifact.
-
-Without controlling alignment, the codegen improvement and the alignment artifact look like one big 0.48 ns win. You'd conclude "GCC 13 generates better virtual dispatch code" and be wrong, or at least only 2% right. The alignment fix contributes 98% of the measured improvement.
+That's a real codegen improvement: one fewer memory access per call. But with functions and loops both aligned to 64 bytes, GCC 11 measures 2.40 ns and GCC 13 measures 2.39 ns, and 0.01 ns is within measurement noise. Without controlling alignment, you'd credit the optimizer with a win that came from code placement.
 
 The full source for these benchmarks is in the [companion repo](https://github.com/Shubhankar-Gambhir/cpp-dispatch-benchmark); paste `bench_virtual.cpp` and the barrier headers into Compiler Explorer to inspect the assembly for any GCC version.
-
-Here's the visual version of good versus bad function placement:
-
-```
-    64-byte cache line
-    |<----------- 0x000 to 0x03F ----------->|
-    |  DSB window 0   |  DSB window 1        |
-    |  0x000 - 0x01F  |  0x020 - 0x03F       |
-    |                 |                       |
-
-    GOOD: fn() at 0x004
-    [====fn body (28B)====]
-    Fits entirely in DSB window 0. One cache line fetch.
-
-    BAD: fn() at 0x038
-    [==8B==]|
-            |[====rest of fn (20B)====........]
-    Cache line boundary at 0x040 splits the function.
-    Two cache line fetches. Two DSB windows touched.
-```
-
-The good placement keeps the entire function in a single cache line and a single DSB window. The bad placement forces the processor to fetch two cache lines and decode across two DSB windows, even though the function is the same size.
 
 ## The Fix and the Flag Matrix
 
@@ -134,12 +113,12 @@ GCC provides four alignment flags:
 |------|-------------|-------------|---------------------|
 | `-falign-functions=N` | Pad function entry to N-byte boundary | 16 | 64 |
 | `-falign-loops=N` | Pad loop headers to N-byte boundary | 16 | 64 |
-| `-falign-jumps=N` | Pad jump targets | 8 | usually unnecessary |
-| `-falign-labels=N` | Pad all labels | 4 | usually unnecessary |
+| `-falign-jumps=N` | Pad jump targets | 16 | usually unnecessary |
+| `-falign-labels=N` | Pad all labels | none | usually unnecessary |
 
-The defaults shown are for `-march=skylake-avx512`. GCC's generic defaults are lower.
+Those are the `-O2` defaults on x86-64 for all three GCC versions. For loops and jumps, 16 is a preference: GCC settles for 8 when reaching 16 would take more than 10 bytes of padding, which is how a loop ends up at offset 24.
 
-Here's what adding those flags does to the numbers:
+Here's what setting the function and loop flags to 32 and 64 does to the numbers:
 
 <table>
   <thead>
@@ -164,27 +143,30 @@ Here's what adding those flags does to the numbers:
   </tbody>
 </table>
 
-Every non-variant mechanism converges to 2.39-2.40 ns regardless of GCC version. The 20% difference between GCC 11 and GCC 13 for virtual dispatch evaporates. The 40% swing for function pointer disappears. The optimizer had little to do with it; the same functions were landing at different addresses.
+Every non-variant mechanism converges to 2.39-2.40 ns regardless of GCC version. The 20% difference between GCC 11 and GCC 13 for virtual dispatch evaporates. The 40% swing for function pointer disappears. The optimizer had little to do with it.
 
-Why 64 instead of 32? Because 32-byte alignment fixes DSB window issues but doesn't guarantee cache line alignment. The data confirms this: `-falign-functions=32` brought function pointer GCC 13 from 3.35 ns all the way down to 2.39 ns (matching align=64), but for virtual GCC 11, align=32 gave 2.42 ns while align=64 gave 2.40 ns. The 0.02 ns difference is small but consistent across runs, suggesting the cache line straddling fix provides a marginal improvement on top of DSB alignment for virtual dispatch's larger function body.
+You need both flags. With only functions aligned, virtual on GCC 11 stayed at 2.87 ns, because the loop hadn't moved. With only loops aligned, virtual on GCC 15 stayed at 2.87 ns, because `store()` crossed a line instead.
+
+Aligning to 32 bytes gave the same times as 64 here, but it isn't a guarantee: a 36-byte loop that starts at offset 32 still crosses.
 
 ### What the Padding Looks Like
 
-With `-falign-functions=64`, the compiler inserts a NOP sled before each function entry. From `objdump -d` on the aligned binary:
+From `objdump -d` on the aligned GCC 13 binary:
 
 ```nasm
-; ... end of previous function ...
-  ret
-  nop                          ; }
-  xchg   %ax,%ax               ; } NOP padding to reach
-  nopl   (%rax)                 ; } the next 64-byte boundary
-  nopl   0x0(%rax,%rax,1)       ; }
-  nopw   0x0(%rax,%rax,1)       ; }
-                                ;
-G1BS::store:                    ; <- now at 0x16c0 (64-byte aligned)
-  push   %rbx
-  mov    %esi,%ebx
-  ...
+1710:  ret                            ; end of SerialBS::store
+1711:  cs nopw 0x0(%rax,%rax,1)       ; }
+171b:  cs nopw 0x0(%rax,%rax,1)       ; }
+1725:  cs nopw 0x0(%rax,%rax,1)       ; } 47 bytes of padding
+172f:  cs nopw 0x0(%rax,%rax,1)       ; }
+1739:  nopl   0x0(%rax)               ; }
+                                      ; G1BS::store, 64-byte aligned
+1740:  endbr64                        ; valid indirect-call target
+1744:  mov    (%rsi),%eax             ; pre-barrier: read the old value
+1746:  mov    %edx,(%rsi)             ; the store itself
+1748:  mov    %eax,0x293e(%rip)       ; record the old value in sink
+174e:  movl   $0x1,0x2934(%rip)       ; post-barrier: write to sink
+1758:  ret
 ```
 
 These NOPs are dead code. Execution flows from the previous function's `ret` back to whoever called it; it never falls through the NOP sled. The padding exists purely to position the next function's entry point at a favorable address.
@@ -202,15 +184,17 @@ void G1BS::store(void* addr, int value) {
 }
 ```
 
-For microbenchmarks, use `-falign-functions=64 -falign-loops=64` globally. The binary size cost is irrelevant, and you need every function aligned to get clean measurements.
+That only moves the function. If the loop calling it is what crosses a line, as on GCC 11 here, it won't help.
+
+For microbenchmarks, use `-falign-functions=64 -falign-loops=64` globally. The binary size cost is irrelevant, and you need the functions and the loops aligned to get clean measurements.
 
 ## Checking Your Own Numbers
 
-In a measurement range of 1-3 ns per call, a 0.48-0.96 ns alignment artifact is 16-50% of the signal, and because it biases every run of a given binary in the same direction, averaging won't remove it. Rebuild with a different compiler version, link order, or even an extra `#include`, and the function lands somewhere else. Your "regression" might just be a cache line boundary that moved.
+In a measurement range of 1-3 ns per call, a 0.48-0.96 ns alignment artifact is 16-50% of the signal, and because it biases every run of a given binary in the same direction, averaging won't remove it. Rebuild with a different compiler version, link order, or even an extra `#include`, and the code lands somewhere else. Your "regression" might just be a cache line boundary that moved.
 
 So when a compiler upgrade moves a nanosecond-scale number, rebuild with `-falign-functions=64 -falign-loops=64` before blaming the optimizer; if the difference vanishes, it was layout. The whole matrix here took about an hour of wall time. When someone else's methodology section doesn't list alignment flags, treat their sub-nanosecond differences between compiler versions as unverified. That applies to any function measured in the low nanoseconds, sorting and hashing included.
 
-Next time: a standalone deep-dive that isolates the alignment effect with a minimal, single-function benchmark, walks through the full DSB and uop-cache mechanics on Skylake, and provides a cross-compiler flag reference for GCC, Clang, and MSVC.
+In [Part 7]({% post_url 2026-06-15-the-alignment-cliff-code-alignment-and-the-skylake-micro-op-cache %}), I moved a single function through a cache line a few bytes at a time. Once it crossed into the next line, every call took one extra cycle. That post also lists the alignment options for GCC, Clang and MSVC.
 
 ---
 
@@ -218,6 +202,6 @@ Next time: a standalone deep-dive that isolates the alignment effect with a mini
 
 **Series start:** [Four Ways to Dispatch a Runtime-Selected Strategy in C++]({% post_url 2026-05-07-four-ways-to-dispatch-a-runtime-selected-strategy-in-cpp %})
 
-**Previously:** [When Dispatch Mechanism Choice Stops Mattering]({% post_url 2026-06-02-when-dispatch-mechanism-choice-stops-mattering %})
+**Previously:** [What Happens When a C++ Call Site Sees Three Types]({% post_url 2026-06-02-when-dispatch-mechanism-choice-stops-mattering %})
 
 **Next:** [The Alignment Cliff: When a Function Crosses a Cache Line]({% post_url 2026-06-15-the-alignment-cliff-code-alignment-and-the-skylake-micro-op-cache %})

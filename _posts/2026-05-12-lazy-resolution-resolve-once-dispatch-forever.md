@@ -4,8 +4,8 @@ date: 2026-05-12
 categories: [C++, Performance]
 tags: [dispatch, lazy-resolution, crtp, function-pointer, assembly, openjdk, benchmarks]
 description: >-
-  Self-patching function pointers make C++ dispatch zero-cost after the first call. The
-  assembly, a one-time 43-69 ns resolution cost, and how OpenJDK uses it.
+  A function pointer that replaces itself on the first call. After that, it cost the same
+  as an ordinary function pointer in my benchmark. The first call took about 90 to 115 ns.
 mermaid: true
 image:
   path: /assets/img/og/lazy-resolution-resolve-once-dispatch-forever.png
@@ -13,9 +13,9 @@ image:
   hero: false
 ---
 
-What if a function pointer could resolve itself on first use, then dispatch at zero cost forever after?
+What if a function pointer could choose its target on the first call, then cost no more than an ordinary function pointer?
 
-In a [previous post]({% post_url 2026-05-07-four-ways-to-dispatch-a-runtime-selected-strategy-in-cpp %}), I compared four approaches to runtime dispatch in C++: virtual functions, function pointers, `std::variant`, and a template-based technique called decoupled CRTP. The template approach matched raw function pointers in steady-state performance, but I glossed over the interesting part: how it resolves the right implementation at runtime without paying for it on every call.
+In a [previous post]({% post_url 2026-05-07-four-ways-to-dispatch-a-runtime-selected-strategy-in-cpp %}), I compared four approaches to runtime dispatch in C++: virtual functions, function pointers, `std::variant`, and a template-based technique called decoupled CRTP. The template approach matched raw function pointers in steady-state performance, but I didn't explain how it picks the right implementation at runtime without repeating that work on every call.
 
 ## Every Call Pays a Tax
 
@@ -29,11 +29,11 @@ The obvious solutions each have a cost on every call:
 
 ## A Self-Patching Function Pointer
 
-The idea is simple. You have a function pointer that starts pointing at a resolver stub. The first call runs the resolver, which figures out the right implementation, patches the pointer to point directly at it, and forwards the call. Every subsequent call goes through the patched pointer, which is now a direct function call.
+You have a function pointer that starts out pointing at a resolver stub. The first call runs the resolver, which figures out the right implementation, patches the pointer to point directly at it, and forwards the call. Every subsequent call goes through the patched pointer, which is now an indirect call straight to the implementation.
 
 A note on terminology: "GC barriers" are bookkeeping hooks a runtime inserts around heap stores (e.g. marking a card dirty), unrelated to CPU memory barriers or `std::atomic_thread_fence`. Different GC algorithms need different hooks: some none, some post-store only, some pre-and-post. The exact semantics don't matter here; what matters is that the choice is fixed at startup.
 
-Here's the minimal version. The [previous post]({% post_url 2026-05-07-four-ways-to-dispatch-a-runtime-selected-strategy-in-cpp %}) used `printf` for barrier side effects; here we use a `volatile int sink` instead, which gives the compiler a visible side effect without the I/O overhead that would dominate the benchmark.
+Here's the minimal version. The [previous post]({% post_url 2026-05-07-four-ways-to-dispatch-a-runtime-selected-strategy-in-cpp %}) used `printf` for barrier side effects; here I use a `volatile int sink` instead, which gives the compiler a visible side effect without the I/O overhead that would dominate the benchmark.
 
 ```cpp
 using StoreFn = void(*)(int*, int);
@@ -96,7 +96,7 @@ After resolution, the `store()` function compiles down to:
 ; store() - steady state
 jmp   *_store_func(%rip)       ; tail-call through global function pointer
 ```
-[See it on Compiler Explorer →](https://godbolt.org/z/eTM75faac)
+[See it on Compiler Explorer →](https://godbolt.org/z/c4bjvhM51)
 
 A single jump. The pointer lives at a fixed RIP-relative address, so there's no object to dereference and no vptr to load first.
 
@@ -126,17 +126,17 @@ After `store_init` patches `_store_func`, it's never called again. The `jmp *%ra
 
 ## Benchmarks
 
-All measurements on the same hardware as the previous post (Intel Xeon Gold 6130). 100M iterations, GCC 11 at `-O2 -march=skylake-avx512`, pinned to a single core with `taskset`. The new measurement here is the resolution cost (how long the first call takes when it triggers the resolver).
+I ran these on the same machine as the previous post (Intel Xeon Gold 6130), with GCC 11.4.0 and the code aligned to 64 bytes. A first call happens once per process, so I started 1,000 processes for each GC and timed the first `store()` in each one with the CPU's timestamp counter. The steady-state columns are 100M-call loops, best of three.
 
-| | Resolution (first call) | Lazy steady-state | Direct function pointer | Difference |
-|---|---|---|---|---|
-| **G1** | ~47 ns | 2.87 ns/call | 2.87 ns/call | ~0.00 ns |
-| **Serial** | ~69 ns | 3.35 ns/call | 3.35 ns/call | ~0.00 ns |
-| **Epsilon** | ~43 ns | 2.87 ns/call | 2.87 ns/call | ~0.00 ns |
+| | First call, median (10th-90th percentile) | Lazy steady-state | Pointer assigned at startup |
+|---|---|---|---|
+| **G1** | 115 ns (96-139) | 2.39 ns/call | 2.39 ns/call |
+| **Serial** | 110 ns (91-139) | 2.39 ns/call | 2.39 ns/call |
+| **Epsilon** | 88 ns (73-108) | 2.39 ns/call | 2.39 ns/call |
 
-The "Direct function pointer" column is a plain function pointer assigned once at startup (no lazy resolution machinery), called from the same global-pointer path. The "Difference" column is the steady-state cost of lazy resolution minus the direct function pointer: effectively zero.
+The last column is a plain function pointer set before the loop, with no resolver. After the first call, the two cost the same.
 
-The resolution cost is about 43-69 ns and it happens exactly once. Treat those numbers as approximate, since a first call only happens once per run. Where the time goes is an estimate from the code path, with no counters behind it; the likely contributors are the indirect branch through the unresolved pointer (a cold target the predictor hasn't seen) and the switch and string comparison in the resolver. After patching, the branch predictor learns the target and subsequent calls are indistinguishable from a direct function pointer. At 100M iterations, the one-time cost amortizes to well under 0.001 ns per call.
+Most of the first call isn't the lookup itself. Running the resolver again in a process that had already warmed up took 19 to 24 ns. The rest is the price of running that code for the first time, with cold caches and an untrained branch predictor; I didn't measure how it divides between them. Spread over 100M calls, the whole thing is about 0.000001 ns per call.
 
 For context, here's how it stacks up against all four approaches from the [previous post]({% post_url 2026-05-07-four-ways-to-dispatch-a-runtime-selected-strategy-in-cpp %}) (G1 barriers, same machine):
 
@@ -145,12 +145,12 @@ For context, here's how it stacks up against all four approaches from the [previ
 | Direct call (baseline) | 1.44 ns | -- | Non-polymorphic, compile-time known target |
 | Function pointer | 2.39 ns | +0.95 ns | One indirect call via register, no composition |
 | **Decoupled CRTP (lazy)** | **2.39 ns** | **+0.95 ns** | **One indirect call via global, composable barriers** |
-| Virtual dispatch | 2.87 ns | +1.43 ns | Two dependent loads (vptr + vtable entry) |
-| `std::variant` + `std::visit` | 3.72 ns | +2.28 ns | Closed type set, stdlib-dependent overhead |
+| Virtual dispatch | 2.40 ns | +0.96 ns | Two dependent loads (vptr + vtable entry) |
+| `std::variant` + `std::visit` | 3.59 ns | +2.15 ns | Closed type set, stdlib-dependent overhead |
 
-Lazy resolution matches function pointers in steady state, but it also gives you the composition that function pointers lack. (Note: the variant number above reflects GCC 11's function-pointer-table `std::visit`. [Part 4]({% post_url 2026-05-25-your-stdlib-implementation-matters-more-than-the-dispatch-pattern %}) shows that GCC 12 added a switch optimization that drops variant to 1.44 ns, making it the fastest mechanism on newer compilers.)
+Lazy resolution matches function pointers in steady state, but it also gives you the composition that function pointers lack. Its advantage over a virtual call is that composition too, since the extra load didn't show up in the time. (Note: the variant number above reflects GCC 11's function-pointer-table `std::visit`. [Part 4]({% post_url 2026-05-25-your-stdlib-implementation-matters-more-than-the-dispatch-pattern %}) shows that GCC 12 added a switch optimization that drops variant to 1.44 ns, making it the fastest mechanism on newer compilers.)
 
-*Update (November 2026): both tables predate the alignment flags. Their values sit on the 0.478 ns placement steps from [Part 7]({% post_url 2026-06-15-the-alignment-cliff-code-alignment-and-the-skylake-micro-op-cache %}), which is why G1 reads 2.87 ns in one table and 2.39 in the other. Aligned, [Part 6]({% post_url 2026-06-10-the-048-ns-ghost-how-code-alignment-broke-our-dispatch-benchmarks %}) measures function pointer, CRTP and monomorphic virtual all at 2.39-2.40 ns, so lazy resolution's edge over a virtual call is composition, not speed.*
+*Update (December 2026): the original tables came from unaligned builds, where [code placement]({% post_url 2026-06-10-the-048-ns-ghost-how-code-alignment-broke-our-dispatch-benchmarks %}) added up to 0.96 ns per call and made virtual look slower. They also gave 43-69 ns for the first call without saying how it was timed. I remeasured the first table; the second now uses [Part 1]({% post_url 2026-05-07-four-ways-to-dispatch-a-runtime-selected-strategy-in-cpp %}#comparison)'s aligned numbers.*
 
 ## Thread Safety
 
@@ -192,11 +192,11 @@ class FakeRttiSupport {
     TagType   _concrete_tag;  // the leaf type
 
     bool has_tag(TagType tag) const {
-        return (_tag_set & (1u << tag)) != 0;
+        return (_tag_set & ((uintx)1 << tag)) != 0;
     }
 
     FakeRttiSupport add_tag(TagType tag) const {
-        return FakeRttiSupport(_concrete_tag, _tag_set | (1u << tag));
+        return FakeRttiSupport(_concrete_tag, _tag_set | ((uintx)1 << tag));
     }
 };
 ```
@@ -246,9 +246,9 @@ This is cheaper than `dynamic_cast` (one AND vs. walking the type hierarchy) and
 
 ## When to Use This
 
-Lazy resolution fits when the choice is made once and never changes (GC selection, a logging backend) and the call sits on a hot path. At 100M calls per second, one indirect call versus two dependent loads shows up in the numbers; at one call per request, use virtual dispatch and move on. Its edge over a plain function pointer is composition: the resolved function can be the end of a template inheritance chain that layers concerns at compile time.
+Lazy resolution fits when the choice is made once and never changes (GC selection, a logging backend) and the call sits on a hot path. For a fixed target, it ran as fast as a virtual call once I controlled alignment, so I'd use it for the composition: the resolved function can be the end of a template inheritance chain that layers concerns at compile time.
 
-It's the wrong tool when different objects need different strategies, since it works on globals and singletons, or when users can load new strategies while the program runs. It also loses its edge when the call site is polymorphic. If the hot loop dispatches to a different plugin type each iteration, you're back to an array of function pointers, and [Part 5]({% post_url 2026-06-02-when-dispatch-mechanism-choice-stops-mattering %}) measured CRTP and function pointers producing identical numbers under every polymorphic workload.
+It's the wrong tool when different objects need different strategies, since it works on globals and singletons, or when users can load new strategies while the program runs. It doesn't help with a polymorphic call site either. If the hot loop dispatches to a different plugin type each iteration, you're back to an array of function pointers, and [Part 5]({% post_url 2026-06-02-when-dispatch-mechanism-choice-stops-mattering %}) measured CRTP and function pointers producing identical numbers under every polymorphic workload.
 
 ## If This Looks Familiar
 
@@ -258,9 +258,9 @@ If you've worked with ELF binaries, you've already used this pattern. PLT (Proce
 
 ## Appendix: How OpenJDK Does It
 
-The pattern above is a simplified version of what [OpenJDK](https://github.com/openjdk/jdk/blob/master/src/hotspot/share/oops/accessBackend.hpp) has used since JDK 10 for GC barrier dispatch. If you're curious how this looks in a production codebase, here's the mapping.
+The pattern above is a simplified version of what [OpenJDK](https://github.com/openjdk/jdk/blob/jdk-25%2B36/src/hotspot/share/oops/accessBackend.hpp) has used since JDK 10 for GC barrier dispatch. If you're curious how this looks in a production codebase, here's the mapping.
 
-In OpenJDK, the equivalent of our `_store_func` lives in a `RuntimeDispatch` template. It holds one function pointer per access type (load, store, CAS, etc.), each starting at a resolver stub. The resolution switch lives in `access.inline.hpp`:
+In OpenJDK, the equivalent of `_store_func` lives in a `RuntimeDispatch` template. It holds one function pointer per access type (load, store, CAS, etc.), each starting at a resolver stub. The resolution switch lives in `access.inline.hpp`:
 
 ```cpp
 // OpenJDK: access.inline.hpp (simplified)
@@ -275,7 +275,7 @@ BarrierResolver::resolve_barrier_gc() {
 }
 ```
 
-The pieces map directly to our simplified version:
+The pieces map directly to the simplified version:
 
 | Simplified version | OpenJDK |
 |---|---|
@@ -303,7 +303,7 @@ The production implementation also includes a decorator-based template metaprogr
 
 ---
 
-*The benchmark code and all examples are in the [companion repository](https://github.com/Shubhankar-Gambhir/cpp-dispatch-benchmark). Measured on Intel Xeon Gold 6130, GCC 11.4, libstdc++, `-O2 -march=skylake-avx512`, pinned to a single core with `taskset -c 0`. Best of 3 runs reported.*
+*The benchmark code and all examples are in the [companion repository](https://github.com/Shubhankar-Gambhir/cpp-dispatch-benchmark). Measured on Intel Xeon Gold 6130, GCC 11.4.0, libstdc++, `-O2 -march=skylake-avx512 -fcf-protection -falign-functions=64 -falign-loops=64`, pinned to a single core with `taskset`. Best of 3 runs reported, except the first-call medians, which come from `scripts/run_first_call.sh`.*
 
 *The lazy resolution pattern is covered in depth in my [C++ Online 2026 talk](https://www.youtube.com/watch?v=4aMaSaFW5Qo), where I walk through how OpenJDK's `RuntimeDispatch` evolved from a runtime switch to the self-patching approach shown here.*
 

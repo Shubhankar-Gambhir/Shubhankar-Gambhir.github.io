@@ -13,23 +13,23 @@ image:
   hero: false
 ---
 
-You're building a system with pluggable strategies. The user picks one at startup via a config flag or command-line argument, and every call goes through that strategy millions of times per second. How do you dispatch it?
+OpenJDK lets you choose a garbage collector with a command-line flag. Its JVM then has to run that collector's bookkeeping code whenever it writes an object reference to the Java heap. Compiled Java code gets the right version generated into it, but the JVM's own C++ code has to find it at runtime. How should it dispatch those calls?
 
-This series grew out of my [C++ Online 2026 talk](https://www.youtube.com/watch?v=4aMaSaFW5Qo) on OpenJDK's barrier system. This post puts four answers on one example with three plugins, so the assembly and the timings line up.
+This series grew out of my [C++ Online 2026 talk](https://www.youtube.com/watch?v=4aMaSaFW5Qo) on how OpenJDK handles this.
 
 ## GC Barriers: One Hot Path, Three Strategies
 
-Consider a garbage collector barrier system (borrowed from OpenJDK). A *barrier* is a small piece of bookkeeping that runs every time you write to the heap. Think of it as a hook that fires around every store, letting the GC track what changed. The user selects a GC algorithm at startup via a flag, and every memory write goes through the selected barrier (`store(addr, value)`), millions of times per second. There are three GC algorithms, each with different barrier logic:
+The example here is a simplified version of OpenJDK's barrier system. A *barrier* is a small piece of bookkeeping that runs around a write to the heap and lets the GC track what changed. The user selects a GC algorithm at startup via a flag, and in this example every write goes through the selected barrier (`store(addr, value)`). There are three GC algorithms, each with different barrier logic:
 
 - **Epsilon**: does nothing (no-op barrier, used for testing)
 - **Serial**: adds a post-barrier after the store (records which memory regions were modified, so the GC knows where to look)
 - **G1**: adds a pre-barrier before the store (saves the old value so the GC can process references correctly) *and* a post-barrier after it
 
-We want three things:
+The design has three goals:
 
 1. **Runtime flexibility**: the user picks the strategy at startup
 2. **Minimal dispatch overhead**: every nanosecond counts at 100M calls/sec
-3. **Composability**: G1 needs pre + post barriers, Serial needs only post. Can we compose these instead of duplicating?
+3. **Composability**: G1 needs pre + post barriers, Serial needs only post. Can they be composed instead of duplicated?
 
 ## Approach 1: Virtual Dispatch
 
@@ -58,7 +58,7 @@ auto bs = BarrierSet::create(argv[1]);  // "g1", "serial", "epsilon"
 bs->store(heap, 42);
 ```
 
-Every C++ developer has written this. The call compiles to two instructions:
+The call compiles to two instructions:
 
 ```nasm
 movq  (%rdi), %rax           ; LOAD 1: vptr from object
@@ -169,7 +169,7 @@ The template machinery generates code for *all* derived types at compile time: `
 
 So the per-call vtable overhead becomes a one-time initialization cost, and after that first resolution the dispatch path is identical to a direct function pointer.
 
-This is what [OpenJDK](https://github.com/openjdk/jdk/blob/master/src/hotspot/share/gc/shared/barrierSet.hpp) uses. Here's what it looks like with real barrier composition, where each GC subclass provides its own `AccessBarrier` that layers one concern on top:
+This is what [OpenJDK](https://github.com/openjdk/jdk/blob/jdk-25%2B36/src/hotspot/share/gc/shared/barrierSet.hpp) uses. Here's what it looks like with real barrier composition, where each GC subclass provides its own `AccessBarrier` that layers one concern on top:
 
 ```cpp
 // Layer 0: raw write - the base concern
@@ -205,7 +205,7 @@ class G1BarrierSet : public CardTableBarrierSet {
 
 Each GC only adds its own concern, no duplication. The compiler sees through the template chain and generates the same code as if you'd hand-written each barrier combination; the templates don't exist at runtime.
 
-So now we have all the concrete implementations compiled and ready: `G1BarrierSet::AccessBarrier<>::store`, `SerialBarrierSet::AccessBarrier<>::store`, `EpsilonBarrierSet::AccessBarrier<>::store`. What's left is picking the right one when the user passes a flag at startup.
+What's left is picking the right one when the user passes a flag at startup.
 
 ### Lazy Resolution (Resolve Once, Dispatch Forever)
 
@@ -256,7 +256,7 @@ With one fixed target, virtual dispatch, a function pointer and decoupled CRTP t
 | **Lines of code** | 90 | 65 | 76 | 346 |
 | **New types** | Open | Open | Closed | Open |
 | **New operations** | Closed | Closed | Open | Closed |
-| **Composition** | Layered (runtime) | Duplicated | Duplicated | Layered (compile-time) |
+| **Composition** | Duplicated | Duplicated | Duplicated | Layered (compile-time) |
 | **Error messages** | Clear | Clear | Moderate | Poor |
 | **Debuggability** | Excellent | Good | Moderate | Moderate |
 
@@ -264,11 +264,11 @@ With one fixed target, virtual dispatch, a function pointer and decoupled CRTP t
 
 Decoupled CRTP lets you compose barrier layers at compile time. Compared with the function pointer implementation, it takes about five times as much code and produces a 67% larger text section.
 
-Variant is the slowest despite having no vtable. The overhead comes from libstdc++'s `std::visit`, which builds a lambda capture struct and indexes into its own function pointer table on every call ([Part 3]({% post_url 2026-05-19-why-std-visit-may-be-slower-than-a-vtable %}) traces exactly where those cycles go). This result is specific to GCC 11; [Part 4]({% post_url 2026-05-25-your-stdlib-implementation-matters-more-than-the-dispatch-pattern %}) shows that GCC 12 added a switch optimization that drops variant from 3.72 ns to 1.44 ns, making it the *fastest* mechanism. Adding a new type means modifying the variant typedef everywhere.
+Variant is the slowest despite having no vtable. The overhead comes from libstdc++'s `std::visit`, which builds a lambda capture struct and indexes into its own function pointer table on every call ([Part 3]({% post_url 2026-05-19-why-std-visit-may-be-slower-than-a-vtable %}) traces exactly where those cycles go). This result is specific to GCC 11; [Part 4]({% post_url 2026-05-25-your-stdlib-implementation-matters-more-than-the-dispatch-pattern %}) shows that GCC 12 added a switch optimization that drops variant from 3.59 ns to 1.44 ns, making it the *fastest* mechanism. Adding a new type means modifying the variant typedef everywhere.
 
 I'd default to virtual dispatch when I need a class hierarchy. It's the easiest version to understand and debug, and for a fixed target it ran just as fast as the function pointer.
 
-CRTP (0.29s) compiles faster than virtual (0.38s) despite 5x more code: virtual needs full class definitions visible at every call site for vtable layout, while CRTP templates only instantiate what each translation unit needs. Function pointer is fastest (0.25s) with no class hierarchy and no templates.
+CRTP (0.29s) compiled faster than virtual (0.38s) with nearly four times the code, but an include accounts for that: only the virtual version uses `<memory>`. When I removed it and recompiled on another machine, virtual dropped from over 0.5s to about 0.35s, slightly less than CRTP. Function pointer is fastest (0.25s) with no class hierarchy and no templates.
 
 ## Decision Framework
 
@@ -283,7 +283,7 @@ flowchart TD
     B -- New types --> F{Need composable layers?}
     B -- New operations --> D["std::variant + std::visit"]
     F -- Yes --> G{Compose at compile time?}
-    F -- No --> E[Function pointer]
+    F -- No --> E[Virtual or function pointer]
     G -- Yes --> H[Decoupled CRTP + Lazy Resolution]
     G -- No --> I[Virtual dispatch]
 ```
@@ -293,8 +293,6 @@ One assumption runs through this chart: the call site is *monomorphic*. Each run
 ---
 
 *All four implementations, benchmarks, and build instructions are in the [companion repository](https://github.com/Shubhankar-Gambhir/cpp-dispatch-benchmark). Original measurements: Intel Xeon Gold 6130, GCC 11.4.0, libstdc++, `-O2 -march=skylake-avx512`. The aligned timings use the flags in [Comparison](#comparison). The assembly listings come from Ubuntu 22.04's GCC 11.4, whose defaults add `-fPIE -fstack-protector-strong -fstack-clash-protection -fcf-protection`; the Compiler Explorer links spell those flags out.*
-
-*This series grew out of my [C++ Online 2026 talk](https://www.youtube.com/watch?v=4aMaSaFW5Qo) on how OpenJDK's barrier system uses these patterns in production.*
 
 ---
 

@@ -110,10 +110,10 @@ def figure(t):
 
 # ---------------------------------------------------------------- Part 5: workloads
 
-# "The Full Picture" tables from "When Dispatch Mechanism Choice Stops Mattering", ns/call.
+# "The Full Picture" tables from "What Happens When a C++ Call Site Sees Three Types", ns/call.
 WORKLOADS = ["mono", "round-robin", "90/10", "random"]
 POLY = {
-    "GCC 11.4.0": {"virtual": [2.90, 3.05, 5.60, 17.61], "fn ptr": [2.43, 2.88, 4.67, 14.11],
+    "GCC 11.4.0": {"virtual": [2.40, 3.05, 5.60, 17.61], "fn ptr": [2.43, 2.88, 4.67, 14.11],
                    "variant": [3.71, 4.65, 7.08, 18.89], "CRTP": [2.42, 2.87, 4.65, 14.11]},
     "GCC 15.2.0": {"virtual": [2.42, 3.05, 5.58, 17.57], "fn ptr": [2.42, 2.88, 4.63, 14.15],
                    "variant": [1.47, 2.24, 4.31, 13.95], "CRTP": [2.41, 2.88, 4.63, 14.15]},

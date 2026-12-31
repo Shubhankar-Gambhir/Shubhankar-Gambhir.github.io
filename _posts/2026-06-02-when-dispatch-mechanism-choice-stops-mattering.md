@@ -1,25 +1,23 @@
 ---
-title: "When Dispatch Mechanism Choice Stops Mattering"
+title: "What Happens When a C++ Call Site Sees Three Types"
 date: 2026-06-02
 categories: [C++, Performance]
 tags: [dispatch, virtual, crtp, variant, function-pointer, benchmarks, branch-prediction]
 mermaid: true
 description: >-
-  Parts 1-4 always dispatched to a single plugin type. What happens when several share one
-  hot loop, and which mechanism degrades most gracefully?
+  My earlier C++ dispatch benchmarks called the same implementation 100 million times. When
+  three types arrived in random order, every approach took five to ten times as long.
 image:
   path: /assets/img/og/when-dispatch-mechanism-choice-stops-mattering.png
-  alt: "When Dispatch Mechanism Choice Stops Mattering"
+  alt: "What Happens When a C++ Call Site Sees Three Types"
   hero: false
 ---
 
 Every dispatch benchmark I've seen, including [the ones I wrote]({% post_url 2026-05-07-four-ways-to-dispatch-a-runtime-selected-strategy-in-cpp %}), tests the same thing: pick one implementation, call it a hundred million times, report the winner.
 
-The branch predictor learns the target on the first few iterations and predicts it perfectly for the remaining 99,999,990. That's the nicest possible scenario for indirect dispatch, and the least realistic one.
+The branch predictor learns the target on the first few iterations and predicts it perfectly for the remaining 99,999,990. That fits a strategy chosen once at startup. It doesn't fit a network stack, which picks its protocol handler from each packet's headers, so its hot loop sees a mix of concrete types and the dispatch target changes from call to call.
 
-Real systems don't work that way. A network stack picks its protocol handler from each packet's headers, so the hot loop sees a mix of concrete types and the dispatch target changes from call to call.
-
-This post measures what happens when you take the four mechanisms from [Part 1]({% post_url 2026-05-07-four-ways-to-dispatch-a-runtime-selected-strategy-in-cpp %}) (virtual dispatch, function pointer, `std::variant + std::visit`, and decoupled CRTP, a compile-time template pattern that [resolves to a cached function pointer]({% post_url 2026-05-12-lazy-resolution-resolve-once-dispatch-forever %}) at runtime) and feed them polymorphic workloads: round-robin, weighted random, and uniform random. The results change the decision framework.
+I took the four mechanisms from [Part 1]({% post_url 2026-05-07-four-ways-to-dispatch-a-runtime-selected-strategy-in-cpp %}) (virtual dispatch, function pointer, `std::variant + std::visit`, and decoupled CRTP, a compile-time template pattern that [resolves to a cached function pointer]({% post_url 2026-05-12-lazy-resolution-resolve-once-dispatch-forever %}) at runtime) and mixed three types in the same loop, in round-robin, weighted random and uniform random order.
 
 ## Setup
 
@@ -49,12 +47,12 @@ For reference, here are the monomorphic baselines from Parts 1 and 4 (Heavy plug
 | Mechanism | GCC 11 (ns/call) | GCC 15 (ns/call) |
 |-----------|-------------------|-------------------|
 | Direct call (baseline) | 1.48 | 1.44 |
-| Virtual dispatch | 2.90 | 2.42 |
+| Virtual dispatch | 2.40 | 2.42 |
 | Function pointer | 2.43 | 2.42 |
 | std::variant + std::visit | 3.71 | 1.47 |
 | Decoupled CRTP | 2.42 | 2.41 |
 
-*Update (November 2026): the GCC 11 virtual baseline (2.90 ns) is one 0.478 ns placement step ([Part 7]({% post_url 2026-06-15-the-alignment-cliff-code-alignment-and-the-skylake-micro-op-cache %})) above [Part 4]({% post_url 2026-05-25-your-stdlib-implementation-matters-more-than-the-dispatch-pattern %})'s 2.39 with the same flags, so virtual's monomorphic GCC 11 to GCC 15 "improvement" is placement, not codegen. Virtual's roughly 1 ns polymorphic premium is the same on both compilers.*
+*Update (December 2026): I originally listed 2.90 ns for virtual on GCC 11, which is one [code-placement step]({% post_url 2026-06-15-the-alignment-cliff-code-alignment-and-the-skylake-micro-op-cache %}) too high. Three reruns with the same flags gave 2.40, so I've corrected it here and below.*
 
 ![Nanoseconds per call on a log scale for four dispatch mechanisms across four workloads, monomorphic, round-robin, 90/10 and random, on GCC 11 and GCC 15. All four climb five to ten times from monomorphic to random. Function pointer and CRTP coincide everywhere. Virtual sits about 1 ns above function pointer at 90/10 and 3.4 ns above at random. Variant is the slowest on GCC 11 and the fastest on GCC 15 at every workload.](/assets/img/dispatch-workloads-light.svg){: .light w="720" h="380" }
 ![Nanoseconds per call on a log scale for four dispatch mechanisms across four workloads, monomorphic, round-robin, 90/10 and random, on GCC 11 and GCC 15. All four climb five to ten times from monomorphic to random. Function pointer and CRTP coincide everywhere. Virtual sits about 1 ns above function pointer at 90/10 and 3.4 ns above at random. Variant is the slowest on GCC 11 and the fastest on GCC 15 at every workload.](/assets/img/dispatch-workloads-dark.svg){: .dark w="720" h="380" }
@@ -66,13 +64,13 @@ Round-robin is the gentlest polymorphic pattern: modern branch predictors handle
 
 CRTP and function pointer are identical: 2.87 vs 2.88 on GCC 11, 2.88 vs 2.88 on GCC 15. This is the design prediction from [Part 2]({% post_url 2026-05-12-lazy-resolution-resolve-once-dispatch-forever %}) playing out: after lazy resolution, decoupled CRTP collapses to a function pointer array. Under monomorphic dispatch, the two mechanisms looked similar but could have diverged due to code layout or alignment effects. Under polymorphic dispatch, they converge exactly.
 
-Variant on GCC 15 is the fastest indirect mechanism at 2.24 ns. The switch-based `std::visit` from GCC 12+ lowers to a jump table on the variant index.
+Variant on GCC 15 is the fastest indirect mechanism at 2.24 ns. The switch-based `std::visit` from GCC 12+ compiles here to two compare-and-branch steps on the variant index, with each type's store code inlined after them.
 
-Under monomorphic dispatch in Part 4, the compiler hoisted the switch out of the loop entirely. Under round-robin, the switch executes on every iteration (the variant index changes), but it retains the structural advantage: a jump table `jmp` stays within the function, while a function pointer `call` pushes a return address and jumps to an external function. The 0.64 ns gap (2.88 vs 2.24) is consistent with saving that per-call overhead across 100M iterations.
+Under monomorphic dispatch in Part 4, the compiler hoisted the switch out of the loop entirely. Under round-robin, the index changes and the comparisons run on every iteration, but there's still no indirect branch, call or return. The gap to function pointer (2.88 vs 2.24) is 0.64 ns, a little over one cycle per call.
 
 On GCC 11, variant is worst in class at 4.65 ns. The old function-pointer-table `std::visit` implementation stacks two overheads: the lambda capture round-trip from [Part 3]({% post_url 2026-05-19-why-std-visit-may-be-slower-than-a-vtable %}) and the new cost of cycling through three different dispatch targets.
 
-Virtual dispatch shows a mild increase from its monomorphic baseline (2.90 to 3.05 on GCC 11). The assembly tells us why. Here's the monomorphic hot loop from Part 1 next to the polymorphic version, both GCC 15:
+Virtual dispatch shows a mild increase from its monomorphic baseline (2.40 to 3.05 on GCC 11). The assembly shows why. Here's the monomorphic hot loop from Part 1 next to the polymorphic version, both GCC 15:
 
 ```nasm
 ; MONOMORPHIC (Part 1): one plugin, called 100M times
@@ -105,7 +103,7 @@ Virtual dispatch shows a mild increase from its monomorphic baseline (2.90 to 3.
 ```
 [See it on Compiler Explorer →](https://godbolt.org/z/YGznq7sKa) · [Benchmark source →](https://github.com/Shubhankar-Gambhir/cpp-dispatch-benchmark)
 
-The vtable lookup is identical in both cases: load vptr, indirect call through vtable entry. What changes is everything before it. The monomorphic version keeps one known pointer in a register. The polymorphic version chases two extra indirections: one into the pattern array, one into the plugins array. More importantly, the branch predictor now sees a different `call *` target every three iterations instead of the same one. A period-3 pattern is easy enough to predict, so the cost stays modest.
+The vtable lookup is identical in both cases: load vptr, indirect call through vtable entry. What changes is everything before it. The monomorphic version keeps one known pointer in a register. The polymorphic version chases two extra indirections: one into the pattern array, one into the plugins array. More importantly, the branch predictor now sees the `call *` target change on every iteration, repeating every three. A period-3 pattern is easy enough to predict, so the cost stays modest.
 
 ## Weighted 90/10
 
@@ -113,11 +111,11 @@ The 90/10 distribution is random, seeded deterministically, so the branch predic
 
 Virtual dispatch nearly doubled from its round-robin number (3.05 to 5.58 on GCC 15), and function pointer and CRTP jumped from 2.88 to 4.63. A predictor that bets on the dominant type is right 90% of the time; each of the other 10% costs a pipeline flush of roughly 15-20 cycles on Skylake ([Agner Fog's microarchitecture guide](https://www.agner.org/optimize/microarchitecture.pdf), Skylake chapter), or 7-10 ns at 2.1 GHz.
 
-That accounts for less of the jump than it first appears. At one miss in ten, 7-10 ns per miss adds about 0.7-1.0 ns per call, while function pointer went up by 1.75 ns over round-robin. Part of the remainder is the mix itself: round-robin spends a third of its calls in the Heavy plugin, this workload spends 90% there. I didn't collect counters for this workload, so I can't split the rest more precisely than that.
+That accounts for less of the jump than it first appears. When I went back and counted, there were about 0.10 misses per call for every mechanism. At 7-10 ns each, that adds about 0.7-1.0 ns per call, while function pointer went up by 1.75 ns over round-robin. Part of the remainder may be the mix itself: round-robin spends a third of its calls in the Heavy plugin, this workload spends 90% there. I can't split the rest more precisely than that.
 
 Virtual dispatch pays a consistent premium over function pointer: about 1 ns on both compilers.
 
-Variant on GCC 15 (4.31 ns) beats function pointer (4.63 ns) again, though the gap has narrowed from the round-robin case. Switch dispatch keeps its structural edge, but random arrival order makes the jump table harder to predict than the repeating pattern did.
+Variant on GCC 15 (4.31 ns) beats function pointer (4.63 ns) again, though the gap has narrowed from the round-robin case. It still avoids the call and return, but its comparisons now mispredict about as often as the indirect calls do.
 
 Variant on GCC 11 (7.08 ns) is worst in class by a wide margin. If you're on GCC 11 and your workload is polymorphic, variant is the wrong choice.
 
@@ -136,11 +134,9 @@ Here are the hardware counters for the random pattern on GCC 15, alongside monom
 | Virtual (mono) | 2.42 | 0.00% | 3.18 | 1.6B |
 | Variant (mono) | 1.47 | 0.01% | 3.00 | 0.9B |
 
-The branch miss rate is ~22% across all four mechanisms. That looks low for a coin flip until you remember `perf` divides by every branch, not just the indirect call. The store functions are branch-free, so the hot loop retires three branches per iteration: the indirect call, its return, and the loop back-edge. The return and the back-edge predict perfectly. Two misses in three on one branch out of three works out to 2/9, or 22%. IPC collapses from 3.0-3.2 (monomorphic) to 0.6 (random).
+The branch miss rate is 22-24% for all three mechanisms. That looks low for a coin flip until you remember `perf` divides by every branch, not just the indirect call. The store functions are branch-free, so with virtual or a function pointer the hot loop retires three branches per iteration: the indirect call, its return, and the loop back-edge. The return and the back-edge predict perfectly. Two misses in three on one branch out of three works out to 2/9, or 22%. Variant has no indirect call to miss, but its comparisons have the same three-way choice to guess. IPC collapses from 3.0-3.2 (monomorphic) to 0.6 (random).
 
 Function pointer went from 2.88 ns (round-robin) to 14.15 ns (random), a 4.9x increase. Virtual went from 3.05 to 17.57, a 5.8x increase. Most of each call is now misprediction recovery.
-
-But the relative order still matters.
 
 Virtual dispatch adds 3.4 ns over function pointer (17.57 vs 14.15 on GCC 15), up from about 1 ns in the weighted case.
 
@@ -148,7 +144,7 @@ Variant on GCC 11 posts the worst number in the series, 18.89 ns; on GCC 15 it d
 
 When the CPU can't predict the branch, what matters is the depth of the dependency chain between the mispredicted branch and the correct target address.
 
-A function pointer loads one address and jumps. Virtual dispatch chains two dependent loads (vptr, then vtable entry) before it can jump. On GCC 11, variant stacks even more work: build a lambda capture struct, index into a function pointer table, then indirect-call through it. GCC 15's switch collapses that back to a single jump table lookup within the same function.
+A function pointer loads one address and jumps. Virtual dispatch chains two dependent loads (vptr, then vtable entry) before it can jump. On GCC 11, variant stacks even more work: build a lambda capture struct, index into a function pointer table, then indirect-call through it. GCC 15's switch has no target address to load: it compares the index and branches to code in the same function.
 
 Misprediction amplifies these differences. When the CPU discards speculative work after a wrong prediction, recovery time scales with how much setup the correct path requires before reaching the target. That's my best explanation for virtual's 3.4 ns premium: the vtable indirection puts one more dependent load on the recovery path.
 
@@ -160,7 +156,7 @@ All values in ns/call.
 
 | Mechanism | Monomorphic | Round-robin | Weighted 90/10 | Random | Degradation |
 |-----------|-------------|-------------|----------------|--------|-------------|
-| Virtual | 2.90 | 3.05 | 5.60 | 17.61 | 6.1x |
+| Virtual | 2.40 | 3.05 | 5.60 | 17.61 | 7.3x |
 | FnPtr | 2.43 | 2.88 | 4.67 | 14.11 | 5.8x |
 | Variant | 3.71 | 4.65 | 7.08 | 18.89 | 5.1x |
 | CRTP | 2.42 | 2.87 | 4.65 | 14.11 | 5.8x |
@@ -180,7 +176,7 @@ The clearest finding is what happened to variant: worst-in-class on GCC 11, best
 
 CRTP and function pointer land within 0.02 ns of each other in every measurement, across all three workloads and both compilers. If you don't need composable plugin layers, a raw function pointer gives you the same runtime performance with less code.
 
-Virtual dispatch barely benefits from GCC 15: 2.90 to 2.42 ns in the monomorphic case (code placement), but 17.61 to 17.57 under random dispatch.
+Virtual dispatch barely changes between the compilers: 2.40 and 2.42 ns in the monomorphic case, 17.61 and 17.57 under random dispatch.
 
 All mechanisms see a 5-7x slowdown from monomorphic to random, except variant on GCC 15 at 9.5x (1.47 to 13.95). Its monomorphic number was flattered: the compiler [hoisted the switch out of the loop entirely]({% post_url 2026-05-25-your-stdlib-implementation-matters-more-than-the-dispatch-pattern %}), and under polymorphic dispatch that optimization has nothing to hoist.
 
@@ -198,7 +194,7 @@ flowchart TD
     E -->|No| G["Function pointer<br>or variant (GCC 12+)"]
 ```
 
-If your call site is monomorphic (same target every time), the [Part 1 decision framework]({% post_url 2026-05-07-four-ways-to-dispatch-a-runtime-selected-strategy-in-cpp %}) still applies and mechanism choice matters. If it's polymorphic and you can batch calls by type, each batch dispatches monomorphically. If you can't, the branch predictor dominates and all four mechanisms degrade roughly together: the gap between fastest and slowest shrinks from 1.5x (monomorphic, GCC 11) to 1.3x (random, GCC 15).
+If your call site is monomorphic (same target every time), the [Part 1 decision framework]({% post_url 2026-05-07-four-ways-to-dispatch-a-runtime-selected-strategy-in-cpp %}) still applies and mechanism choice matters. If it's polymorphic and you can batch calls by type, each batch dispatches monomorphically. If you can't, the branch predictor dominates and all four mechanisms get much slower. On GCC 11 the slowest goes from 1.5x the fastest (monomorphic) to 1.3x (random), but the gap in time grows from 1.3 ns to 4.8 ns.
 
 ### When You Can Restructure
 
@@ -220,7 +216,7 @@ The sort costs O(N log N) once. For large N with a small number of types, it can
 
 ### Limitations
 
-These benchmarks used 3 plugin types, which is few: real systems may have 8, 15, or more. With more types, the branch miss rate climbs higher (the predictor has more targets to track). The relative ranking is likely to hold (the structural differences between mechanisms don't change with type count), but the absolute numbers will be worse, and the gap between mechanisms may widen as BTB pressure increases.
+These benchmarks used 3 plugin types, which is few: real systems may have 8, 15, or more. With more types in random order, the branch miss rate climbs higher. GCC may also turn variant's comparisons into a jump table, so I wouldn't assume this ranking holds for them. I haven't measured it.
 
 ---
 
@@ -230,4 +226,4 @@ These benchmarks used 3 plugin types, which is few: real systems may have 8, 15,
 
 **Previously:** [Nothing Changed but the Compiler]({% post_url 2026-05-25-your-stdlib-implementation-matters-more-than-the-dispatch-pattern %})
 
-**Next:** [The 0.48 ns Ghost: Code Alignment Broke Our Benchmarks]({% post_url 2026-06-10-the-048-ns-ghost-how-code-alignment-broke-our-dispatch-benchmarks %})
+**Next:** [The 0.48 ns Ghost: Code Alignment Broke My Benchmarks]({% post_url 2026-06-10-the-048-ns-ghost-how-code-alignment-broke-our-dispatch-benchmarks %})

@@ -4,17 +4,17 @@ date: 2026-06-15
 categories: [C++, Performance]
 tags: [alignment, skylake, dsb, micro-op-cache, cache-line, perf-stat, front-end, uops-not-delivered]
 description: >-
-  A 38-byte function crossing a 64-byte cache line costs 0.478 ns on Skylake. PMU counters
-  trace the cliff and rule out Part 6's explanation.
+  Moving a 38-byte function across a 64-byte cache line added 0.478 ns per call on Skylake.
+  The hardware counters also ruled out my first explanation.
 image:
   path: /assets/img/og/the-alignment-cliff-code-alignment-and-the-skylake-micro-op-cache.png
   alt: "The Alignment Cliff: When a Function Crosses a Cache Line"
   hero: false
 ---
 
-[Part 6]({% post_url 2026-06-10-the-048-ns-ghost-how-code-alignment-broke-our-dispatch-benchmarks %}) traced a 20% swing in the dispatch benchmarks to code alignment and ended by promising a minimal, single-function benchmark that isolates the effect. I started with a sanity sweep: one function placed at every 8-byte offset within a 64-byte cache line. The result was a perfect step function, 2.392 ns from offset 0 through offset 24 and 2.870 ns from offset 32 through offset 56.
+I placed one small function at every 8-byte offset within a 64-byte cache line and timed calls to it. They took 2.392 ns from offset 0 through offset 24 and 2.870 ns from offset 32 through offset 56, with nothing in between.
 
-Part 6 also offered a cause: misaligned code falling out of the micro-op cache onto the legacy decoder. The counters below say that's wrong, and point at something else.
+I ran the test because [Part 6]({% post_url 2026-06-10-the-048-ns-ghost-how-code-alignment-broke-our-dispatch-benchmarks %}) had traced a 20% swing in my dispatch benchmarks to code alignment. My guess there was that misaligned code fell out of the micro-op cache, which stores instructions the CPU has already decoded, and had to go through the slower legacy decoder. The counters say that's wrong.
 
 ## The Experiment
 
@@ -41,7 +41,7 @@ for (long i = 0; i < ITERS; ++i) acc += pwork(i);
 
 *Reproduction note (December 2026): the second multiply overflows signed `long` even at `x = 1`, and `acc` can overflow too. The original sweep didn't specify wraparound. Add `-fwrapv` when compiling both files. With GCC 15.2.0 the instruction bytes of `work()` and the harness were identical with and without the flag. That's a code generation check only; the timings here are from the original sweep.*
 
-The volatile pointer is load-bearing. A direct call gives the decoder a statically known target; the processor prefetches it regardless of alignment, and the cliff disappears. The volatile pointer forces a real indirect call on every iteration, matching the dispatch benchmarks from [Parts 1-5]({% post_url 2026-05-07-four-ways-to-dispatch-a-runtime-selected-strategy-in-cpp %}) where callee alignment was what mattered.
+The `volatile` matters here because it forces a real indirect call on every iteration, matching the dispatch benchmarks from [Parts 1-5]({% post_url 2026-05-07-four-ways-to-dispatch-a-runtime-selected-strategy-in-cpp %}). With a direct call the cliff disappears: at the offsets I tried, on both sides of the line, it took 2.39 to 2.44 ns. I haven't worked out why.
 
 ### Placing the Function at a Controlled Offset
 
@@ -135,7 +135,11 @@ Results (100M iterations, GCC 15.2.0, perf 4.18.0, Linux 4.18):
 | **IPC** | **3.19** | **2.66** |
 | **ns/call** | **2.392** | **2.870** |
 
-Part 6's suspect goes first. If misaligned code were falling out of the micro-op cache, `idq.dsb_uops` would drop and `dsb2mite_switches.penalty_cycles` would climb. Neither moves: the DSB delivers 1.617 billion uops in the fast case and 1.616 billion in the slow one, and the switch penalty is 31K versus 24K cycles, effectively zero over 100 million iterations. So the fallback explanation in Part 6 was wrong. Instruction cache misses don't move either; `icache_16b.ifdata_stall` is 90K versus 93K, noise over 100M iterations, and both binaries stay warm in L1i. What does move is `idq_uops_not_delivered.core`, which counts uop delivery slots the front end left empty while the back end was ready for work. It doubles, from 406 million empty slots over 507 million cycles (about 0.80 per cycle) to 810 million over 608 million cycles (about 1.33 per cycle). The micro-op cache is still serving the uops; it just fills the IDQ (Instruction Decode Queue) less often per cycle.
+Part 6's suspect goes first. If misaligned code were falling out of the micro-op cache, `idq.dsb_uops` would drop and `dsb2mite_switches.penalty_cycles` would climb. Neither moves: the DSB delivers 1.617 billion uops in the fast case and 1.616 billion in the slow one, and the switch penalty is 31K versus 24K cycles, effectively zero over 100 million iterations. So the fallback explanation in Part 6 was wrong.
+
+Instruction cache misses don't move either; `icache_16b.ifdata_stall` is 90K versus 93K, noise over 100M iterations, and both binaries stay warm in L1i.
+
+What does move is `idq_uops_not_delivered.core`, which counts uop delivery slots the front end left empty while the back end was ready for work. It doubles, from 406 million empty slots over 507 million cycles (about 0.80 per cycle) to 810 million over 608 million cycles (about 1.33 per cycle). The micro-op cache is still serving the uops; it just fills the IDQ (Instruction Decode Queue) less often per cycle.
 
 The IPC numbers line up with this, but they aren't independent evidence. `instructions` and `idq.dsb_uops` are both 1.617 billion, so instructions and uops are interchangeable here, and Skylake's front end can hand over four uops per cycle. Delivered uops plus empty slots should therefore come to about four: 3.19 + 0.80 = 3.99 at offset 0, and 2.66 + 1.33 = 3.99 at offset 32. The 0.53 drop in IPC and the 0.53 rise in empty slots are the same fact counted twice. What the sum does tell you is that the back end almost never stalled, because `idq_uops_not_delivered.core` only counts slots the back end could have taken, so a back-end stall would show up as a total below four. The cost is all front end: 100 million extra cycles over 100 million calls, one cycle per call.
 
@@ -157,7 +161,7 @@ work:
                                     ; total:     38 bytes
 ```
 
-Verify on [Compiler Explorer](https://godbolt.org) by pasting `benchmarks/sweep_work.c` with GCC 15 at `-O2 -march=skylake-avx512 -fcf-protection`.
+[See it on Compiler Explorer →](https://godbolt.org/z/5q9ar8Ejz) (GCC 15.2, with the `-fwrapv` from the note above)
 
 Clang 22.1.4 emits a near-identical 38-byte body (using `%rcx` as the intermediate register rather than `%rdi`).
 
@@ -240,13 +244,11 @@ If you're writing a microbenchmark that measures a call in the 1-3 ns range:
 - Measure across at least a few offsets to confirm the fast path is stable, not accidentally on the favorable side of a cliff.
 - Report alignment flags in the methodology section alongside optimization level and target.
 
-A benchmark that omits alignment flags is measuring function placement as much as it is measuring the code. Placement changes when you change the compiler version, link order, or even add an unrelated `#include` that shifts everything downstream.
-
 ## Where the Penalty Applies
 
-The 0.478 ns penalty applies when the tight inner loop calls a small callee through an indirect pointer. Virtual dispatch, function pointers, and `std::function` are all in scope. A callee that is large relative to the cache line size is less affected because the penalty is amortized over more work per call. That's why the [alignment matrix in Part 6]({% post_url 2026-06-10-the-048-ns-ghost-how-code-alignment-broke-our-dispatch-benchmarks %}) showed swings of 0.47-0.96 ns across GCC versions for small dispatch shims, while larger functions showed smaller swings.
+The 0.478 ns penalty applies when the tight inner loop calls a small callee through an indirect pointer. Virtual dispatch, function pointers, and `std::function` are all in scope. The calling loop can pay it too. In [Part 6's alignment matrix]({% post_url 2026-06-10-the-048-ns-ghost-how-code-alignment-broke-our-dispatch-benchmarks %}), each build lost one cycle if the loop crossed a line and another if the callee did, which is where its 0.48 and 0.96 ns swings came from. The more work each call does, the less one cycle matters.
 
-For production hot paths, measuring and fixing alignment should follow profiling, not precede it. If `perf stat` shows `idq_uops_not_delivered.core` is high and `idq.dsb_uops` is flat, alignment is a candidate; check function addresses with `nm` and add `__attribute__((aligned(64)))` to the specific hot callee. Applying `-falign-functions=64` globally wastes up to 63 bytes per function in NOP padding, which increases I-cache footprint and can hurt more than it helps in code-size-sensitive paths.
+For production hot paths, measuring and fixing alignment should follow profiling, not precede it. If `perf stat` shows `idq_uops_not_delivered.core` is high and `idq.dsb_uops` is flat, alignment is a candidate; check function addresses with `nm` and add `__attribute__((aligned(64)))` to the specific hot callee. If the calling loop is what crosses, align that instead. Applying `-falign-functions=64` globally wastes up to 63 bytes per function in NOP padding, which increases I-cache footprint and can hurt more than it helps in code-size-sensitive paths.
 
 The benchmark source, sweep scripts, and result CSVs are in the [companion repo](https://github.com/Shubhankar-Gambhir/cpp-dispatch-benchmark).
 
@@ -258,6 +260,6 @@ The benchmark source, sweep scripts, and result CSVs are in the [companion repo]
 
 **Series start:** [Four Ways to Dispatch a Runtime-Selected Strategy in C++]({% post_url 2026-05-07-four-ways-to-dispatch-a-runtime-selected-strategy-in-cpp %})
 
-**Previously:** [The 0.48 ns Ghost: Code Alignment Broke Our Benchmarks]({% post_url 2026-06-10-the-048-ns-ghost-how-code-alignment-broke-our-dispatch-benchmarks %})
+**Previously:** [The 0.48 ns Ghost: Code Alignment Broke My Benchmarks]({% post_url 2026-06-10-the-048-ns-ghost-how-code-alignment-broke-our-dispatch-benchmarks %})
 
 **Next:** [What Does a Lock Actually Cost? Concurrent Counters in C++]({% post_url 2026-06-24-what-does-a-lock-actually-cost-concurrent-counter-benchmarks %}). The dispatch series ends here; the next post moves from dispatch to concurrency.

@@ -20,8 +20,8 @@
 <path d="M172.5,226.1 L180.5,240.1 L164.5,240.1 z" fill="#d28e05" stroke="#1b1b1e" stroke-width="2"/>
 <path d="M247.5,187.9 L255.5,201.9 L239.5,201.9 z" fill="#d28e05" stroke="#1b1b1e" stroke-width="2"/>
 <path d="M322.5,100.2 L330.5,114.2 L314.5,114.2 z" fill="#d28e05" stroke="#1b1b1e" stroke-width="2"/>
-<polyline points="97.5,234.3 172.5,230.3 247.5,182.2 322.5,91.7" fill="none" stroke="#338ced" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="97.5" cy="234.3" r="4.5" fill="#338ced" stroke="#1b1b1e" stroke-width="2"/>
+<polyline points="97.5,249.2 172.5,230.3 247.5,182.2 322.5,91.7" fill="none" stroke="#338ced" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="97.5" cy="249.2" r="4.5" fill="#338ced" stroke="#1b1b1e" stroke-width="2"/>
 <circle cx="172.5" cy="230.3" r="4.5" fill="#338ced" stroke="#1b1b1e" stroke-width="2"/>
 <circle cx="247.5" cy="182.2" r="4.5" fill="#338ced" stroke="#1b1b1e" stroke-width="2"/>
 <circle cx="322.5" cy="91.7" r="4.5" fill="#338ced" stroke="#1b1b1e" stroke-width="2"/>
