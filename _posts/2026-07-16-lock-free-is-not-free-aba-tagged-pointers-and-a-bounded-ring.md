@@ -4,8 +4,8 @@ date: 2026-07-16
 categories: [C++, Performance]
 tags: [concurrency, queue, lock-free, aba, treiber-stack, tagged-pointer, cas, atomics, benchmarks, arm]
 description: >-
-  A textbook Treiber stack silently lost 83 percent of the items pushed through it. The
-  ABA bug, a reproducer on three machines, and the tagged-pointer fix.
+  All 27 tests passed after I replaced a queue's free-list mutex with a lock-free stack.
+  The next forty runs all failed. The culprit was the ABA problem.
 mermaid: true
 image:
   path: /assets/img/og/lock-free-is-not-free-aba-tagged-pointers-and-a-bounded-ring.png
@@ -13,17 +13,18 @@ image:
   hero: false
 ---
 
-The [previous post]({% post_url 2026-07-07-a-deep-dive-into-producer-consumer-queues %}) ended with one suspect still standing. A node pool guarded by a mutex lost to plain `new`/`delete`. Sharding that pool sixteen ways recovered some of the loss and still lost. The open question was whether the lock was the only problem, or whether pooling is simply a dead end for this workload. The way to settle it is to take the lock away.
+I replaced the mutex protecting a queue's free list with a lock-free stack. On a 64-core AMD EPYC (Rome) VM, `make test-queue` passed all 27 tests.
 
-So I did, twice. First by replacing the free list's mutex with a lock-free Treiber stack, which is the move everyone reaches for. Then by deleting the allocation question entirely with a bounded ring buffer that touches no allocator at all in steady state, whose [design]({% post_url 2026-08-04-taking-the-lock-out-of-the-pool-and-building-a-ring-instead %}) and [benchmarks]({% post_url 2026-08-25-the-ring-that-doesnt-allocate-benchmarking-a-bounded-mpmc-queue %}) come later.
+Then I ran the same binary forty more times. Every run failed. In one of them, eight producers pushed 800,000 items into the queue and the consumer received 8,815.
 
-The first attempt lost 83 percent of the items pushed through it, and my test suite told me it was fine. That is this post.
+The [original node pool]({% post_url 2026-07-07-a-deep-dive-into-producer-consumer-queues %}) was supposed to save a `new` and a `delete` per item. Instead, producers and consumers ended up competing for the pool's mutex. I wanted to find out how much that lock was costing me.
 
-The companion repo is [on GitHub](https://github.com/Shubhankar-Gambhir/concurrent-data-structures-cpp). Everything here reproduces with `make bench-queue` and `make aba-demo`.
+The [companion code at `7f0f0b0`](https://github.com/Shubhankar-Gambhir/concurrent-data-structures-cpp/tree/7f0f0b060b056acf6cd4e9c9efd985ec5d260f94) keeps the broken stack in a separate demo. Run `make aba-demo` for the reproducer and `make test-queue` for the regular tests, which now use the tagged version.
 
-## The Obvious Move
+## A Lock-Free Free List
+{: #the-obvious-move }
 
-The free list is a stack of spare nodes. Producers pop one in `push`, consumers return one in `pop`. Making a stack lock-free is the canonical introductory exercise: a Treiber stack, two compare-exchange retry loops, about fifteen lines.
+The free list is a stack of spare nodes. A producer pops one when it needs space for a new item. A consumer pushes one back when it removes an item. I used a Treiber stack, with one compare-exchange loop for each operation:
 
 ```cpp
 Node<T>* getNode() {
@@ -50,17 +51,15 @@ void freeNode(Node<T>* n) {
 }
 ```
 
-`compare_exchange_weak` rather than `_strong` is deliberate. The weak form is allowed to fail spuriously, which costs nothing inside a retry loop that was going to loop anyway, and on architectures that implement compare-exchange as a load-linked/store-conditional pair it avoids an inner retry the strong form would have to do itself. On x86-64 both lower to `cmpxchg` and the choice is free.
+Both loops already retry on failure, so I used `compare_exchange_weak`. It can fail spuriously. On machines that implement compare-exchange with load-linked/store-conditional, the weak form can leave the retry to this loop. On x86-64 both forms compile to `cmpxchg`.
 
 The queue around it is unchanged from the previous post: separate head and tail mutexes, an atomic `next` link with release on publish and acquire on read. Only the free list changed.
 
-I built it on a 64-core AMD EPYC (Rome) VM, ran `make test-queue`, and got twenty-seven passes out of twenty-seven. Single-threaded FIFO, balanced four-by-four, fan-out, fan-in, count and checksum invariants, all green.
-
-Then I ran the same binary forty more times.
+The tests covered single-threaded FIFO order, four producers and four consumers, fan-out and fan-in. Each concurrent run checked both the count and the checksum. One green run was all it took for me to believe the thing worked.
 
 ## Forty Out of Forty
 
-Every one of those forty runs failed, all in the same place:
+All forty failures came from the test with eight producers and one consumer. Here are three of them:
 
 ```
 [TwoLockLFPool] 8P x 1C x 100000 -> count=516864/800000 sum=16960450423/40000400000  FAIL
@@ -68,9 +67,7 @@ Every one of those forty runs failed, all in the same place:
 [TwoLockLFPool] 8P x 1C x 100000 -> count=320235/800000 sum=6510990442/40000400000   FAIL
 ```
 
-Not a subtle off-by-one. In the second line the queue delivered 8,815 of 800,000 items and lost the rest. The first run had passed by luck, and one green run was all it took for me to believe the thing worked.
-
-This is the ABA problem, and the reason it is worth measuring rather than reciting is that the textbook description makes it sound like a rare interleaving. Here is the sequence. Thread A reads the head of the free list, sees node N1, and reads `N1->next`, which is N2. Before A's compare-exchange runs, thread B pops N1 off the stack, then pops N2 for its next item, and both go into the queue carrying values. A consumer later returns N1 to the free list. The head is N1 again, but N2 is no longer underneath it. A's compare-exchange compares the head against N1, finds a match, and swings the head to N2, a node that is currently live inside the queue. N2 now exists in two places at once, and from there the structure unravels.
+The problem was in `getNode()`. Thread A reads the head of the free list, sees node N1, and reads `N1->next`, which is N2. Before A's compare-exchange runs, thread B pops N1 off the stack, then pops N2 for its next item, and both go into the queue carrying values. A consumer later returns N1 to the free list. The head is N1 again, but N2 is no longer underneath it. A's compare-exchange compares the head against N1, finds a match, and swings the head to N2, a node that is currently live inside the queue. The next producer can now take N2 from the free list and overwrite a node the queue is still using.
 
 ```mermaid
 sequenceDiagram
@@ -89,11 +86,11 @@ sequenceDiagram
     Note over F: head: N2, which is still in the queue
 ```
 
-A bare pointer compare-exchange cannot distinguish "nothing changed" from "everything changed and changed back."
+That's the ABA problem. The head changed from N1 to something else and back to N1. Comparing the address alone tells A nothing about whether `N1->next` is still N2.
 
-So rather than argue about how likely that is, I turned it into a measurement. `make aba-demo` runs the broken queue twenty times per thread mix and reports how often the count-and-checksum invariant broke and by how much:
+The forty failures came from rerunning the regular tests before I fixed the free list. The [standalone reproducer](https://github.com/Shubhankar-Gambhir/concurrent-data-structures-cpp/blob/7f0f0b060b056acf6cd4e9c9efd985ec5d260f94/queue/examples/aba_demo.cpp#L43-L114) runs twenty trials per mix. Unlike the regular tests, it checks only the count. For each trial it takes the absolute difference between the number of items pushed and the number received. The means here include only trials with a nonzero difference. The demo prints zero if all twenty counts match.
 
-| Mix | Xeon corrupted | Xeon mean deviation | ARM corrupted | ARM mean deviation |
+| Mix | Xeon failures | Xeon mean deviation on failures | ARM failures | ARM mean deviation on failures |
 |-----------|------:|---------:|------:|---------:|
 | 1P x 1C   | 0/20  | 0 | 0/20  | 0 |
 | 4P x 4C   | 0/20  | 0 | 0/20  | 0 |
@@ -103,25 +100,25 @@ So rather than argue about how likely that is, I turned it into a measurement. `
 | 8P x 1C   | 4/20  | 220,139 | 11/20 | 131,662 |
 | 15P x 1C  | 9/20  | 677,903 | 7/20  | 576,915 |
 
-Deviation rather than loss, because ABA both drops nodes and hands the same node to two threads, so a corrupted run can deliver more items than went in. The 48-item deviation on ARM deserves a stare: the same defect that vaporized 744,783 items in one trial quietly miscounted by 48 in another. A check with any tolerance at all would have called that one green.
+A corrupted queue can also deliver *more* items than went in. One trial lost 744,783 items. The failed 8P x 8C run on ARM was off by just 48.
 
-The zeros are as informative as the failures. Every single-producer mix is clean at any consumer count, and that is structural rather than lucky: `getNode` is only ever called from `push`, before `push` takes the tail lock, so several producers can race on the free list, but with one producer the stack's pop side is never concurrent, and ABA on a stack pop needs two poppers racing. You cannot trigger this bug by adding consumers. Fan-out is immune by construction.
+Every single-producer run passed. Only producers pop nodes from the free list, and they do it before taking the tail lock. With just one producer, no other thread can pop N1 and N2 between the load and the compare-exchange, however many consumers are returning nodes.
 
-What does trigger it is fan-in, and the reason is the depth of the free list. With one consumer returning nodes and fifteen producers taking them, the pool is starved down to a node or two in constant circulation. The window ABA needs, meaning a node leaving the top of the stack and coming back before another thread finishes its compare-exchange, collapses from "a full traversal of the queue" to "one handoff." Fan-in does not just expose this race, it manufactures it.
+With fifteen producers taking nodes and one consumer returning them, the free list can shrink to a node or two. A node can leave the head and come straight back while another producer is still trying to claim it.
 
 ## The Same Bug, Different Odds
 
-Line up the three machines I ran this on and the numbers refuse to agree. At 8P x 1C the Xeon corrupts 4 trials in 20 and ARM corrupts 11, while the EPYC VM where I first hit this corrupts every one. The balanced 8P x 8C mix is spotless on the Xeon across 20 trials, breaks once on ARM, and breaks 3 times in 20 on the EPYC. Totalled across all seven mixes: 13 of 140, 19 of 140, 46 of 140.
+At 8P x 1C the Xeon corrupts 4 trials in 20 and ARM corrupts 11, while the EPYC VM where I first hit this corrupts every one. The balanced 8P x 8C mix is spotless on the Xeon across 20 trials, breaks once on ARM, and breaks 3 times in 20 on the EPYC. Totalled across all seven mixes: 13 of 140, 19 of 140, 46 of 140.
 
-One source file, one bug, and the odds of catching it swing by a factor of three with nothing but the hardware. "Our test suite is green on CI" would have been a statement about the CI machine's core count and memory system rather than about the code. A stress test samples a probability distribution a handful of times, and the distribution moves when you change machines. The Xeon's clean 8P x 8C row is not evidence that balanced workloads are safe, only evidence that this Xeon did not happen to hit the window in twenty tries.
+I could have run the balanced 8P x 8C test twenty times on the Xeon and missed the bug entirely. The EPYC VM also used a different compiler (GCC 11.4.0), so I can't attribute the difference in failure rates to hardware alone.
 
-The broken variant is still in the repo, marked as broken and excluded from the test suite, because a reproducer for ABA that fails on demand turns out to be hard to find and useful to have.
+The [original implementation notes](https://github.com/Shubhankar-Gambhir/concurrent-data-structures-cpp/blob/7f0f0b060b056acf6cd4e9c9efd985ec5d260f94/queue/examples/two_lock_queue_lf_pool.hpp#L44-L47) report 83 percent loss at 8P x 1C without specifying how that percentage was aggregated. It isn't a mean from the table.
 
 ## Making the Pointer Change
 
-The fix is to make the head word change value on every modification, so a returning pointer no longer compares equal to itself. The usual approach pairs the pointer with a counter and compare-exchanges both together, which on x86-64 means a 128-bit `cmpxchg16b` and on AArch64 means the LSE `CASP` instruction. Both need `-march` flags, and this lab deliberately compiles with identical flags on both architectures so the cross-architecture comparison stays clean.
+I added a version counter to the head and compared the pointer and version together. Keeping a full 64-bit pointer and a 64-bit counter would take a 128-bit compare-exchange. Examples include `cmpxchg16b` on x86-64 and `CASP` on AArch64 with LSE. I wanted to keep the existing build flags on both machines.
 
-There is a cheaper trick. On both x86-64 and AArch64, Linux hands out user-space addresses under 2^47 by default, so the top sixteen bits of any pointer we own are zero and available to borrow:
+For these runs I used the low 48 bits for the node address and the high 16 for the version:
 
 ```
  63          48 47                                    0
@@ -153,20 +150,22 @@ Node<T>* getNode() {
 }
 ```
 
-Both `getNode` and `freeNode` bump the version, so any observer that read the old head sees a different word no matter which side raced it. Every node that can reach the free list is born in one place, `make_node`, which asserts that the address really does fit rather than trusting the layout silently.
+Both `getNode` and `freeNode` increment the version. When N1 comes back, the stale compare-exchange fails as long as the version has not wrapped back to the same value. `make_node` uses `assert` to check that each address fits. Defining `NDEBUG` removes that check.
 
-That assert is not decoration. "Pointers are 48 bits" describes a default, not the architecture: x86-64 with [5-level paging](https://docs.kernel.org/arch/x86/x86_64/5level-paging.html) supports 57-bit addresses, and AArch64 with LVA supports 52-bit ones. Linux keeps allocations under the 47-bit boundary on both unless a program explicitly asks for more via an `mmap` hint, largely so that pointer-tagging code like this keeps working. Request a high address anywhere in the process and the packing corrupts silently, which is why the check runs on every node instead of living in a comment.
+The 48-bit limit is an assumption about the addresses in this benchmark. x86-64 with [5-level paging](https://docs.kernel.org/arch/x86/x86_64/5level-paging.html) supports 57-bit addresses, and AArch64 with LVA supports 52-bit ones. `pack` discards bits 48 through 63 of the address.
 
-Sixteen bits of version wraps every 65,536 modifications, so ABA is not eliminated, only made astronomically unlikely. An interfering thread would have to perform an exact multiple of 65,536 free-list operations inside another thread's compare-exchange window. A 128-bit tagged pointer removes the wrap; hazard pointers or epoch-based reclamation remove the whole class of problem by making it safe to touch a node that might have been recycled. The repo implements none of those, and if you need a guarantee rather than a probability you should reach for one of them instead of this. What I have survives thirty consecutive runs of the full test suite on both benchmark machines and forty on the EPYC box, which is enough to benchmark with and is not a proof.
+The tag wraps every 65,536 modifications. A producer could be descheduled long enough for other threads to cycle through the tag and put the same node back at the head. A wider counter postpones that problem. To prevent reuse while a thread might still be reading a node, I'd consider [hazard pointers or epoch-based reclamation]({% post_url 2026-12-23-who-frees-the-node-a-tag-a-grace-period-and-a-hazard-pointer %}#let-the-reader-finish). Neither is implemented here.
 
-That was the bar I needed, because the question this post started from is still open. Part 1's pools lost to plain `new`/`delete` with mutexes inside them, and a correct lock-free free list is the fair way to ask whether the mutexes were the reason. The [next post]({% post_url 2026-08-04-taking-the-lock-out-of-the-pool-and-building-a-ring-instead %}) runs it against all three earlier designs on the Xeon and on the ARM machine.
+The tagged version passed thirty consecutive runs of the full test suite on each benchmark machine and forty on the EPYC. That was enough for me to benchmark it, but it doesn't prove the stack correct.
+
+The [next post]({% post_url 2026-08-04-taking-the-lock-out-of-the-pool-and-building-a-ring-instead %}) compares the tagged pool with the three earlier designs on the Xeon and ARM. I also tried a bounded ring buffer that never allocates in steady state ([design]({% post_url 2026-08-04-taking-the-lock-out-of-the-pool-and-building-a-ring-instead %}) and [benchmarks]({% post_url 2026-08-25-the-ring-that-doesnt-allocate-benchmarking-a-bounded-mpmc-queue %})).
 
 ---
 
 Companion repo: [github.com/Shubhankar-Gambhir/concurrent-data-structures-cpp](https://github.com/Shubhankar-Gambhir/concurrent-data-structures-cpp)
 
 Hardware: Intel Xeon Gold 6130 @ 2.10 GHz (2x16 cores, Skylake, two NUMA nodes); ARM Neoverse-N1 (16 cores, single NUMA node).
-Compilers: GCC 13.4.0 (x86), GCC 13.3.0 (ARM). Flags: `-std=c++17 -O2 -Wall -Wextra -pthread`, identical on both architectures (no `-march`) for a clean cross-architecture comparison.
+Compilers: GCC 13.4.0 (x86), GCC 13.3.0 (ARM). Flags: `-std=c++17 -O2 -Wall -Wextra -pthread`. The original builds used the same flags on both architectures, without `-march` or explicit alignment flags.
 ABA rates: 20 trials per mix at 100k items per producer, reported as absolute deviation from the expected item count. The third machine cited is a 64-core AMD EPYC (Rome) VM running GCC 11.4.0, a different compiler from the other two, so its higher corruption rate is an extra data point and not a controlled comparison.
 
 **Previously:** [A Deep Dive into Producer-Consumer Queues in C++]({% post_url 2026-07-07-a-deep-dive-into-producer-consumer-queues %})
