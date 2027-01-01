@@ -4,15 +4,15 @@ date: 2026-06-24
 categories: [C++, Performance]
 tags: [concurrency, mutex, atomic, false-sharing, cache-line, memory-ordering, benchmarks, cpp20, arm, striped-counter]
 description: >-
-  Mutex, atomic, and striped counters on x86 and ARM. False sharing costs 31x, but I found
-  no consistent throughput penalty for seq_cst in this fetch_add loop.
+  I timed a mutex, atomics and per-thread counters on x86 and ARM. Sharing a cache line
+  between threads' counters made x86 31x slower. seq_cst had no consistent cost.
 image:
   path: /assets/img/og/what-does-a-lock-actually-cost-concurrent-counter-benchmarks.png
   alt: "What Does a Lock Actually Cost? Concurrent Counters in C++"
   hero: false
 ---
 
-It is a common assumption that a mutex is slower than an atomic. That part is not in question. What I never had was the actual number: how many nanoseconds the difference costs, and whether it holds up once threads start fighting over the same line or the architecture changes underneath. So I decided to see for myself.
+I knew a mutex was slower than an atomic, but I'd never had the number: how many nanoseconds slower, and does the gap hold once threads fight over the same cache line, or on a different architecture?
 
 I built four concurrent counter variants in C++17, added three more in C++20, and measured them across thread counts on an Intel Xeon Gold 6130 and an ARM Neoverse-N1. I was sure `seq_cst` would hurt throughput on ARM. When the numbers didn't bear that out, I went to the disassembler.
 
@@ -20,7 +20,7 @@ The companion repo is [on GitHub](https://github.com/Shubhankar-Gambhir/concurre
 
 ## The Setup
 
-A concurrent counter is the simplest possible shared mutable state: multiple threads call `increment()`, and after they all finish, `get()` returns the total. Two methods over a single integer, with no surrounding data structure to muddy things, so whatever you measure is the synchronization mechanism rather than the workload.
+A concurrent counter is the simplest possible shared mutable state: multiple threads call `increment()`, and after they all finish, `get()` returns the total. It's two methods over a single integer, with nothing else to measure but the synchronization.
 
 The four C++17 variants each pick a different strategy. The mutex version is the obvious baseline:
 
@@ -46,7 +46,7 @@ public:
 // AtomicSeqCstCounter is identical but uses std::memory_order_seq_cst.
 ```
 
-The striped counter is the interesting one. It borrows the idea behind Java's `LongAdder`: instead of one hot integer that every thread fights over, keep an array of cells, send each thread to its own cell, and sum them at the end. Correctness must not depend on which cell a thread lands in, only performance, so the slot assignment is a one-time-per-thread choice and `get()` reads are only exact once every writer has joined:
+The striped counter borrows the idea behind Java's `LongAdder`: instead of one hot integer that every thread fights over, keep an array of cells, send each thread to its own cell, and sum them at the end. Each thread picks a slot once and keeps it. The slot affects speed, never the total. `get()` is exact only after every writer has joined:
 
 ```cpp
 template <typename T, std::size_t N = 64, bool Align = true>
@@ -61,9 +61,9 @@ public:
 };
 ```
 
-That `bool Align` template parameter is deliberate. It lets me build the exact same data structure with and without cache-line padding and measure the difference, which turns out to be the most dramatic result in the whole post.
+That `bool Align` template parameter is deliberate. It lets me build the exact same data structure with and without cache-line padding and measure the difference.
 
-The harness creates T threads, pins each to a distinct core (Linux only; the call is a no-op on macOS), releases them all at once through an atomic go-flag so every thread starts in the same instant, and measures wall-clock time. Each configuration runs five times after a warmup; I report the median with min and max. After every run a post-run invariant check confirms `get() == threads * iterations`, because a concurrent benchmark with a silent race produces a number that looks perfectly plausible and is completely wrong.
+The harness creates T threads, pins thread i to CPU i on Linux, releases them all at once through an atomic go-flag, and measures wall-clock time. On this Xeon, consecutive CPU numbers alternate between the two sockets. The ARM machine has 16 cores, so at 32 threads the second 16 run unpinned. Each configuration runs five times after a warmup; I report the median with min and max. After every run a post-run invariant check confirms `get() == threads * iterations`, because a counter that loses updates would still print a plausible time.
 
 ### Hardware and Compiler
 
@@ -86,11 +86,9 @@ At one thread there is zero contention. This isolates the cost of the primitive 
 | AtomicSeqCstCounter | 8.6 | 5.1 |
 | AtomicRefCounter (C++20) | 8.6 | 4.9 |
 
-An uncontended `std::mutex` lock/unlock pair costs 26 ns on x86 and 21 ns on ARM. That is not a syscall. libstdc++ delegates to glibc's `pthread_mutex_lock`, whose fast path is a single compare-and-swap on the lock word in userspace; the kernel only gets involved when a thread actually has to sleep on contention. The 3x gap to a bare `fetch_add` is real, but 26 ns is still small. If your critical section does any real work, say a hash lookup or a string copy, the lock overhead disappears into the noise. Reach for lock-free only after you have measured the lock and confirmed it is actually the bottleneck.
+An uncontended `std::mutex` lock/unlock pair costs 26 ns on x86 and 21 ns on ARM. There's no syscall in that. libstdc++ delegates to glibc's `pthread_mutex_lock`, whose fast path is a single compare-and-swap on the lock word in userspace; the kernel only gets involved when a thread actually has to sleep on contention. The 3x gap to a bare `fetch_add` is real, but 26 ns is still small. If your critical section does any real work, say a hash lookup or a string copy, the lock overhead matters much less. Measure the lock before replacing it.
 
 ## The Contention Curve
-
-The picture changes the moment two threads want the same cache line.
 
 ### x86 Xeon Gold 6130 (ops/sec)
 
@@ -108,13 +106,13 @@ The picture changes the moment two threads want the same cache line.
 | AtomicCounter (relaxed) | 196.2M | 108.5M | 102.9M | 82.6M | 83.5M | 100.7M |
 | AtomicSeqCstCounter | 196.8M | 108.2M | 108.7M | 85.8M | 91.5M | 102.2M |
 
-The mutex falls off a cliff at two threads. On x86 it drops from 38.7M to 6.7M, an 83% loss from a single competitor, and never recovers.
+On x86, a second thread cuts the mutex from 38.7M to 6.7M, an 83% loss, and it stays between 5M and 7M from there.
 
-Adding a second thread cost `AtomicCounter` 45% of its throughput on the Neoverse-N1 (196.2M to 108.5M ops/sec), against 86% on the Xeon (115.8M to 16.1M). Comparing two machines doesn't isolate the cause of that gap.
+Adding a second thread cost `AtomicCounter` 45% of its throughput on the Neoverse-N1 (196.2M to 108.5M ops/sec), against 86% on the Xeon (115.8M to 16.1M). Part of that gap is placement: the Xeon's two threads were on different sockets. When I reran it with both on one socket, the relaxed atomic got about 37M ops/sec, a loss of 68%.
 
 ## relaxed vs seq_cst in a fetch_add Loop
 
-I expected `seq_cst` to cost more on ARM. Instead I saw 108.5M ops/sec relaxed and 108.2M sequentially consistent at two threads. The bigger gap was on the Xeon, and it went the other way: 16.1M versus 21.1M. Neither machine showed a consistent penalty for `seq_cst`.
+ARM's memory ordering is weaker than x86's, so I expected asking for `seq_cst` to cost extra there. Instead I saw 108.5M ops/sec relaxed and 108.2M sequentially consistent at two threads. The bigger gap was on the Xeon, where `seq_cst` looked faster: 16.1M versus 21.1M. In seven reruns the order flipped, with medians of 20.8M and 18.7M and overlapping ranges, so I read that gap as noise.
 
 On x86 both orders compile to the same instruction ([Compiler Explorer](https://godbolt.org/z/of1MTz4nG)):
 
@@ -122,7 +120,7 @@ On x86 both orders compile to the same instruction ([Compiler Explorer](https://
         lock xaddq  %rax, (counter)   # atomic read-modify-write, full barrier
 ```
 
-The locked add already acts as a full memory barrier on x86. The two orders give the compiler different freedom to reorder surrounding operations, but there's no extra instruction here to explain the throughput gap.
+The locked add is a full barrier whichever order you ask for. The two orders still give the compiler different freedom to reorder surrounding operations, but there's no extra instruction here.
 
 On ARM I built with just `-O2`. Ubuntu's GCC 13.3.0 defaults to outline atomics, so each order becomes a call to a runtime-dispatched helper ([Compiler Explorer](https://godbolt.org/z/j57eWPnx8)):
 
@@ -137,7 +135,7 @@ _Z17fetch_add_seq_cstv:
         bl      __aarch64_ldadd8_acq_rel    # runtime-dispatched acquire+release add
 ```
 
-The helper checks a global flag (`__aarch64_have_lse_atomics`) once and branches. On a pre-LSE core it falls back to an exclusive loop: `ldxr` / `stxr` for relaxed, `ldaxr` / `stlxr` (load-acquire-exclusive, store-release-exclusive) for seq_cst. The Neoverse-N1 implements the Large System Extensions, so the branch that actually ran on my hardware is the single-instruction LSE form, which is also what GCC emits directly with `-march=armv8.1-a` ([Compiler Explorer](https://godbolt.org/z/xeMaTerxE)):
+On every call, the helper checks a global flag (`__aarch64_have_lse_atomics`) and branches. On a pre-LSE core it falls back to an exclusive loop: `ldxr` / `stxr` for relaxed, `ldaxr` / `stlxr` (load-acquire-exclusive, store-release-exclusive) for seq_cst. The Neoverse-N1 implements the Large System Extensions, so the branch that actually ran on my hardware is the single-instruction LSE form, which is also what GCC emits directly with `-march=armv8.1-a` ([Compiler Explorer](https://godbolt.org/z/xeMaTerxE)):
 
 ```nasm
 f_relax:    ldadd    x1, x1, [x0]     # atomic add, no ordering
@@ -159,7 +157,7 @@ I didn't time these. Different opcodes alone don't tell you how much throughput 
 
 ## The False Sharing Tax
 
-The striped counter exists to dodge the contention curve: give each thread its own cell and the threads stop fighting. But the cells must sit on separate cache lines. Put two cells on the same 64-byte line and two threads that look independent are quietly ping-ponging that line between their cores. This is false sharing, and the `Align` template parameter lets me price it exactly.
+The striped counter exists to dodge the contention curve: give each thread its own cell and the threads stop fighting. But the cells must sit on separate cache lines. Put two cells on the same 64-byte line and two threads that look independent keep passing that line between their cores. This is false sharing, and the `Align` template parameter lets me measure it.
 
 ### x86 (ops/sec, 32 threads)
 
@@ -175,9 +173,9 @@ The striped counter exists to dodge the contention curve: give each thread its o
 | Striped\<Atomic\> | 2,380M | 397M | **6x** |
 | Striped\<Mutex\> | 658M | 215M | **3x** |
 
-On x86 the aligned striped counter sustains 2.5 billion increments per second at 32 threads. The unaligned version, byte-for-byte the same logic minus the `alignas(64)` on the cell, collapses to 79 million. A 31x cliff, and the only thing that changed is where the cells land in memory.
+On x86 the aligned striped counter sustains 2.5 billion increments per second at 32 threads. The unaligned version, byte-for-byte the same logic minus the `alignas(64)` on the cell, collapses to 79 million.
 
-ARM's penalty is milder, 6x rather than 31x, and I didn't measure why. The unaligned cell gets `alignof(int64_t)`, 8 bytes, on both machines, so eight cells share each 64-byte line either way. (GCC 13 on the Neoverse-N1 reports `std::hardware_destructive_interference_size` as 256 bytes, which changes the *aligned* layout only; it can't explain the unaligned case.) My best guess is topology. The Xeon's 32 threads span both sockets, so a contended line regularly crosses the socket interconnect, while the Neoverse-N1 is a single 16-core node, and 32 threads on 16 cores means fewer of them are fighting over a line at any instant. I haven't run the Xeon pinned to one socket to check.
+ARM's penalty is milder, 6x rather than 31x, and I didn't measure why. The unaligned cell gets `alignof(int64_t)`, 8 bytes, on both machines, so eight cells share each 64-byte line either way. (GCC 13 on the Neoverse-N1 reports `std::hardware_destructive_interference_size` as 256 bytes, which changes the *aligned* layout only; it can't explain the unaligned case.) I suspected the Xeon's two sockets, since a contended line has to cross between them. They don't seem to be most of it: at 16 threads, the penalty was about 26x with threads on both sockets and 23x with all of them on one. The ARM run also had 32 threads on 16 cores, so fewer of them were fighting over a line at any instant.
 
 The flip side is the aligned scaling, which is close to linear. Each thread owns its line, so adding a core adds throughput with no cross-core traffic at all: 1,296M ops/sec at 16 threads, 2,459M at 32. That is close to double, for the cost of some padding per cell. Of everything I tried, stripe-and-pad gave the biggest return for the least effort.
 
@@ -185,11 +183,12 @@ The flip side is the aligned scaling, which is close to linear. Each thread owns
 
 Three C++20 features, measured against the C++17 baseline.
 
-### std::atomic_ref: zero overhead
+### std::atomic_ref: no measurable overhead
+{: #stdatomic_ref-zero-overhead }
 
-`AtomicRefCounter` wraps a plain `int64_t` with `std::atomic_ref` instead of declaring a `std::atomic<int64_t>`. On both architectures the numbers match `AtomicCounter` exactly at every thread count. The wrapper compiles away to nothing. This is the feature to reach for when you cannot change the storage type itself: a field in a struct that came from a C library, a slice of a memory-mapped region, a member of a class hierarchy you do not own.
+`AtomicRefCounter` wraps a plain `int64_t` with `std::atomic_ref` instead of declaring a `std::atomic<int64_t>`. At one thread it matched `AtomicCounter` on x86 (8.6 ns) and came within 0.2 ns of it on ARM (4.9 vs 5.1 ns). This is the feature to reach for when you cannot change the storage type itself: a field in a struct that came from a C library, a slice of a memory-mapped region, a member of a class hierarchy you do not own.
 
-There is one ergonomic snag. `atomic_ref<T>` takes a non-const `T&`, so using it inside a `const` method forces either a `mutable` member or a `const_cast`. The standard offers no read-only atomic view, because even a load can participate in a release sequence, which needs non-const access to the object's synchronization state. It reads as a wart until you remember that an atomic load is not a passive read.
+There is one ergonomic snag. `atomic_ref<T>` takes a non-const `T&`, so using it inside a `const` method takes either a `mutable` member or a `const_cast`, even if all you do is load.
 
 ### atomic::notify_one: not free
 
@@ -201,7 +200,7 @@ There is one ergonomic snag. `atomic_ref<T>` takes a non-const `T&`, so using it
 | WaitNotifyCounter | 59.7M ops/s | 81.8M ops/s |
 | **Overhead** | **48%** | **58%** |
 
-`notify_one` pokes the futex layer on every call, whether or not a waiter exists, and that roughly halves throughput. In a real producer-consumer you notify only when you have reason to think someone is blocked, or you batch notifications.
+With nobody waiting, `notify_one` skips the system call. A million calls on the Xeon made three futex calls in the whole process. But for a 64-bit counter, libstdc++ 11 first does a second atomic add, on an internal version number that waiters watch. That extra add is probably most of the cost. In a real producer-consumer you notify only when you have reason to think someone is blocked, or you batch notifications.
 
 ### ModernStripedCounter: same speed, cleaner code
 
@@ -217,13 +216,24 @@ Same benchmark, three GCC versions, x86 only.
 | AtomicCounter | 30.5M | 29.1M | 29.0M |
 | Striped\<Atomic, aligned\> | 2,535M | 2,459M | 2,405M |
 
-The atomic and striped numbers sit within noise across every version, because the compiler emits the same `lock xadd` and there is nothing left to optimize. The mutex swings by half, from 4.6M on GCC 9 to 6.9M on GCC 11, and that is not codegen. It is the glibc bundled with each compiler's conda environment. The mutex fast path bottoms out in glibc's `__lll_lock_wait`, and glibc has tuned its spin-before-sleep heuristics over the years. For a mutex, the glibc you link against matters more than the GCC version that compiled the code.
+The atomic and striped numbers barely move, and the compiler emits the same `lock xadd` each time.
+
+The mutex row looks like a compiler difference, but it isn't a reliable one. I reran it seven times per compiler, alternating between them:
+
+| MutexCounter rerun (32 threads) | GCC 9 | GCC 11 | GCC 13 |
+|---|---|---|---|
+| Median | 6.4M | 5.9M | 6.0M |
+| Range | 4.7-8.0M | 5.2-8.0M | 5.1-7.3M |
+
+GCC 9 went from the lowest median to the highest, and the ranges almost coincide. With this much variation between runs, I can't rank the compilers.
+
+*Update (December 2026): this section originally credited the mutex difference to the glibc bundled with each compiler. That was wrong: all three builds load the same system glibc, 2.28.*
 
 ## The Number I'd Keep
 
 The counter is the first data structure in a synchronization benchmark lab I am building. If I had to keep one number from it, it's the 31x from a missing `alignas`. The compiler says nothing about it, and the slow result looks exactly like ordinary contention.
 
-Next up: a concurrent queue, where the contention is not on a single integer but on the head and tail of a shared structure, and where lock-free finally has something to prove.
+The next post moves to a concurrent queue, where threads contend on the head and tail instead of a single integer.
 
 ---
 
@@ -231,6 +241,6 @@ Companion repo: [github.com/Shubhankar-Gambhir/concurrent-data-structures-cpp](h
 
 Hardware: Intel Xeon Gold 6130 @ 2.10 GHz (2x16 cores, Skylake); ARM Neoverse-N1 (16 cores).
 Compilers: GCC 11.4.0 (x86), GCC 13.3.0 (ARM). Flags: `-O2`, `-march=skylake-avx512` (x86), C++17 and C++20.
-Methodology: 1M iterations per thread, 5 runs after warmup, median reported, synchronized start, post-run invariant check. Assembly captured with `-O2 -S`; ARM LSE forms shown with `-march=armv8.1-a`.
+Methodology: 1M iterations per thread, 5 runs after warmup, median reported, synchronized start, post-run invariant check. December 2026 reruns: Xeon only, glibc 2.28, GCC 9.5.0, 11.4.0 and 13.4.0, 0.4M to 2M iterations per thread, one process per sample with its own warmup, median of 7. Assembly captured with `-O2 -S`; ARM LSE forms shown with `-march=armv8.1-a`.
 
 **Next:** [A Deep Dive into Producer-Consumer Queues in C++]({% post_url 2026-07-07-a-deep-dive-into-producer-consumer-queues %})
